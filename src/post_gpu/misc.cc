@@ -313,7 +313,7 @@ std::vector<int> findPeaks(Real* image, int epsilon) {
   myMemcpyD2D(tmp, image, sz);
   Real max = findMax(tmp);
   if (max <= 0) { myCuFree(tmp); return peaks; }
-  Real threshold = max / 4;
+  Real threshold = max / 8;
   myCuDMalloc(Real, mask, rows * cols);
   myCuDMalloc(C_circle, cuda_spt, 1);
   resize_cuda_image(rows, cols);

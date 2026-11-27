@@ -18,10 +18,10 @@ int main(int argc, char** argv )
 
   Real merge = 3;
   Real detector = 2048;
-  Real resolution = 2.37e-3;
+  Real resolution = 1.89e-3;
   Real wavelength = 0.6328e-3;
   Real stepsize = 0.1;
-  Real start = -10;
+  Real start = -20;
   Real end = 10;
   int steps = (end-start)/stepsize;
   Real s_over_lambda2 = pow(wavelength/(resolution*(detector/merge)),2);
