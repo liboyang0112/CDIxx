@@ -1,5 +1,4 @@
 #include "cudaDefs_h.cu"
-#include "cudaConfig.hpp"
 
 // Free-space tilt correction around y-axis.
 // Detector: tan(alpha) = (c-col/2)*a, a = pixelSize/distance

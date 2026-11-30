@@ -34,6 +34,7 @@ struct PreviewContext {
   VkFence* fences;
   VkSemaphore acqSem, rendSem;
   uint32_t frame;
+  uint32_t frameCount;
 
   // Shared buffer (OPAQUE_FD export — CUDA writes to it directly)
   VkBuffer sharedBuf;
@@ -517,8 +518,11 @@ void updatePreview(void* ptr, void* buffer){
   }
   if (ar == VK_TIMEOUT || ar != VK_SUCCESS) return;
 
-  // Wait + reset
-  vkWaitForFences(p->device, 1, &p->fences[p->frame], VK_TRUE, 100000000);
+  // Non-blocking fence check — skip frame if GPU still busy
+  if (p->frameCount >= p->imgCount) {
+    if (vkWaitForFences(p->device, 1, &p->fences[p->frame], VK_FALSE, 0) != VK_SUCCESS)
+      return;
+  }
   vkResetFences(p->device, 1, &p->fences[p->frame]);
   vkResetCommandBuffer(p->cmdBufs[p->frame], 0);
 
@@ -554,4 +558,5 @@ void updatePreview(void* ptr, void* buffer){
   vkQueuePresentKHR(p->queue, &p->presentInfo);
 
   p->frame = (p->frame + 1) % p->imgCount;
+  p->frameCount++;
 }
