@@ -181,7 +181,6 @@ if(USE_HIP)
       file(GLOB APP_SOURCES RELATIVE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/gpu/*.cu)
       set(GPU_LIB_TARGET "cudaLib")
       add_library(${GPU_LIB_TARGET} SHARED ${APP_SOURCES})
-      target_include_directories(${GPU_LIB_TARGET} PRIVATE /tmp/vcs/Video_Codec_SDK_13.1.24/Interface)
       target_link_libraries(${GPU_LIB_TARGET} memManager_cc imgio_cc cudart cuda cufft cusolver nvidia-encode)
 
     endif()
