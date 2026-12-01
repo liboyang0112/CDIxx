@@ -285,17 +285,20 @@
               </div>
             </div>
 
-            <!-- Live Reconstruction Stream -->
-            <div class="section-title">Live Reconstruction Stream</div>
-            <div class="live-stream-container">
-              <div class="live-stream-header">
-                <span style="display: flex; align-items: center;">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f44336; margin-right: 8px; animation: pulse 1.5s infinite;" id="streamStatus"></span>
-                  Live Reconstruction (1s delay)
-                </span>
-                <span>Latency: <span id="latency">--</span> s</span>
+            <!-- Live Stream + Log (side-by-side) -->
+            <div class="section-title">Live Reconstruction</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 10px 0; aspect-ratio: 2/1;">
+              <div style="display: flex; flex-direction: column; overflow: hidden; background: #000; border-radius: 10px; min-height: 0;">
+                <div class="live-stream-header" style="padding: 8px 12px; background: rgba(255,255,255,0.1); flex-shrink: 0;">
+                  <span style="display: flex; align-items: center;">
+                    <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f44336; margin-right: 8px;" id="streamStatus"></span>
+                    Live Stream
+                  </span>
+                </div>
+                <img id="multiPtychoStreamImg" style="width: 100%; flex: 1; object-fit: contain; display: none; min-height: 0;" alt="Live stream">
+                <video id="multiPtychoStream" style="width: 100%; flex: 1; object-fit: contain; display: block; min-height: 0;" autoplay loop muted controls></video>
               </div>
-              <video id="multiPtychoStream" controls autoplay muted playsinline style="width: 100%; display: block; background: #000;"></video>
+              <div class="log-container" id="multiPtycholog" style="overflow-y: auto; max-height: none; margin: 0; border-radius: 6px; min-height: 0;">No log available</div>
             </div>
 
             <!-- Reconstruction Results -->
@@ -308,10 +311,6 @@
               <img id="ptycho_probe_afterIter_0" width="220" alt="Probe (λ0)">
               <img id="ptycho_probe_afterIter_1" width="220" alt="Probe (λ1)">
             </div>
-
-            <!-- Reconstruction Log -->
-            <div class="section-title">Reconstruction Log</div>
-            <div class="log-container" id="multiPtycholog">No log available</div>
 
             <div class="footer-note">
               <p>Multi-Wavelength Ptychography Reconstruction System &copy; 2026 | Version 1.0.0</p>
@@ -354,7 +353,6 @@
       </div>
     </div>
 
-    <script src="hls.js"></script>
     <script src="/layui/dist/layui.js"></script>
     <script src="main.js"></script>
     <script>
@@ -654,11 +652,6 @@
         // === TERMINATE MODE ===
         if (window.reconstructionState.isRunning) {
           try {
-            if (window.reconstructionState.streamPoll) {
-              clearInterval(window.reconstructionState.streamPoll);
-              window.reconstructionState.streamPoll = null;
-            }
-
             const killCmd = `pkill -f "multi_ptycho_run" 2>/dev/null; true`;
             const response = await fetch(url_cmd, { method: 'POST', body: killCmd });
             if (response.ok) {
@@ -690,11 +683,6 @@
             btn.innerHTML = '<i class="layui-icon layui-icon-play"></i> Run Reconstruction';
             btn.className = 'layui-btn layui-btn-danger';
 
-            if (window.reconstructionState.streamPoll) {
-              clearInterval(window.reconstructionState.streamPoll);
-              window.reconstructionState.streamPoll = null;
-            }
-
             loadImage();
             showNotification('Reconstruction completed', 'success');
           })
@@ -706,46 +694,10 @@
             showNotification('Reconstruction error', 'error');
           });
 
-        showNotification('Reconstruction started! Waiting for stream...', 'success');
+        showNotification('Reconstruction started! Live stream connecting...', 'success');
 
-        // Poll for stream.m3u8
-        if (window.reconstructionState.streamPoll) {
-          clearInterval(window.reconstructionState.streamPoll);
-        }
-
-        if (!outputName) return;
-
-        const streamUrl = `${repo}${workpath}/${outputName}/recon_object/stream.m3u8`;
-        const streamPath = `${repo}${workpath}/${outputName}/recon_object/stream.m3u8`;
-        const maxWaitMs = 120000;
-        const pollIntervalMs = 2000;
-        const startEpoch = Math.floor(Date.now() / 1000) - 5;
-
-        window.reconstructionState.streamPoll = setInterval(() => {
-          if (!window.reconstructionState.isRunning) {
-            clearInterval(window.reconstructionState.streamPoll);
-            window.reconstructionState.streamPoll = null;
-            return;
-          }
-          if (Date.now() - startEpoch * 1000 > maxWaitMs) {
-            clearInterval(window.reconstructionState.streamPoll);
-            window.reconstructionState.streamPoll = null;
-            return;
-          }
-
-          fetch(url_cmd, {
-            method: 'POST',
-            body: `stat -c %Y ${streamPath} 2>/dev/null`
-          }).then(resp => resp.text()).then(data => {
-            const mtime = parseInt(data.trim(), 10);
-            if (!isNaN(mtime) && mtime >= startEpoch) {
-              clearInterval(window.reconstructionState.streamPoll);
-              window.reconstructionState.streamPoll = null;
-              console.log(`[STREAM] m3u8 updated (mtime=${mtime}), loading...`);
-              setupHLSStream('multiPtychoStream', streamUrl, 'latency', 'streamStatus');
-            }
-          }).catch(() => { });
-        }, pollIntervalMs);
+        const sockPath = repo + workpath + '/cdixx_stream.sock';
+        connectFMP4Stream('multiPtychoStreamImg', 'multiPtychoStream', sockPath);
       });
 
       // ==================== Save Configuration ====================
@@ -778,14 +730,6 @@
 
       document.getElementById("reload")?.addEventListener('click', async () => {
         loadImage();
-      });
-
-      // ==================== Setup HLS Stream ====================
-      document.addEventListener('DOMContentLoaded', () => {
-        const outputName = document.getElementById('multiPtychoOutputName').value;
-        const path = repo + workpath + "/" + outputName + "/recon_object/";
-        const streamUrl = path + 'stream.m3u8';
-        setupHLSStream('multiPtychoStream', streamUrl, 'latency', 'streamStatus');
       });
 
       // ==================== Autocomplete Initialization ====================
