@@ -198,6 +198,21 @@ void cuPlotter::plotComplexColor(complexFormat* cudaData, bool isFrequency, Real
   bool isJPG = fname.find(".jpg")!=std::string::npos;
   if(!cuCache_data) myCuMalloc(col_rgb, cuCache_data, rows*cols);
   process_rgb(cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, phaseOnly);
+
+  // Pure preview: GPU-only path, no D2H copy, no video thread
+  if(toVideo >= 0 && videoPreview[toVideo] && !isOnline[toVideo]) {
+    if (!preview_dPtr) {
+      int fd = previewGetFd(videoPreview[toVideo]);
+      size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
+      importVulkanFd(fd, sz, &preview_dPtr);
+    }
+    if (preview_dPtr) {
+      rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
+      updatePreview(videoPreview[toVideo], preview_dPtr);
+    }
+    return;
+  }
+
   if(isJPG && toVideo<0) {
     writeJPEG_GPU(cuCache_data, rows, cols, fname.c_str(), 100);
     fmt::println("written to file {}", fname);
@@ -217,16 +232,6 @@ void cuPlotter::plotComplexColor(complexFormat* cudaData, bool isFrequency, Real
           updateStream(videoPreview[toVideo], jdata, (int)jsize);
           free(jdata);
         }
-      }
-    } else if(videoPreview[toVideo]) {
-      if (!preview_dPtr) {
-        int fd = previewGetFd(videoPreview[toVideo]);
-        size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
-        importVulkanFd(fd, sz, &preview_dPtr);
-      }
-      if (preview_dPtr) {
-        rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
-        updatePreview(videoPreview[toVideo], preview_dPtr);
       }
     }
   }else{
