@@ -569,9 +569,303 @@ function showFallbackVideoMJPEG(imgId, videoId, videoSrc) {
     img.onerror = null;
     img.src = '';
     img.style.display = 'none';
+    // Destroy any active MSE
+    if (window.mseInstances?.[videoId]) {
+        destroyMSEStream(videoId);
+    }
     videoEl.src = videoSrc;
     videoEl.style.display = 'block';
     videoEl.play().catch(() => {});
+}
+
+// ==================== fMP4 Stream via Media Source Extensions ====================
+const MAX_BEHIND_SECS = 10;
+
+// Check if any job is running (used to gate stream connection)
+function isAnyJobRunning() {
+    return (window.reconstructionState?.isRunning) ||
+           (window.cdiIsRunning) ||
+           (window.ptychoIsRunning);
+}
+
+function connectFMP4Stream(imgId, videoId, sockPath) {
+    const img = document.getElementById(imgId);
+    const videoEl = document.getElementById(videoId);
+    if (!videoEl) return;
+
+    // Destroy previous MSE if exists
+    if (window.mseInstances?.[videoId]) {
+        destroyMSEStream(videoId);
+    }
+
+    // Hide img, show video, clear old src
+    if (img) { img.style.display = 'none'; }
+    videoEl.style.display = 'block';
+    videoEl.pause();
+    videoEl.removeAttribute('src');
+    videoEl.load();
+
+    const url = 'live.php?sock=' + encodeURIComponent(sockPath);
+
+    const state = {
+        mediaSource: null,
+        sourceBuffer: null,
+        reader: null,
+        ready: false,
+        initReceived: false,
+        pendingData: [],
+        segCount: 0,
+        forceSeek: false,
+        stuckCount: 0,
+        lastLiveEdge: 0,
+        lastTime: 0,
+        connectTimer: null,
+        monitorTimer: null,
+        stopped: false,
+    };
+    window.mseInstances = window.mseInstances || {};
+    window.mseInstances[videoId] = state;
+
+    // Stop stream when job is no longer running
+    state.monitorTimer = setInterval(() => {
+        if (state.stopped) return;
+
+        // If job ended, stop streaming
+        if (!isAnyJobRunning()) {
+            destroyMSEStream(videoId);
+            if (img) { img.style.display = 'block'; }
+            videoEl.style.display = 'none';
+            return;
+        }
+
+        if (!state.sourceBuffer || !state.ready) return;
+        const buf = state.sourceBuffer.buffered;
+        if (buf.length === 0) { state.lastTime = videoEl.currentTime; return; }
+        const liveEdge = buf.end(buf.length - 1);
+
+        // Buffer stuck detection
+        if (state.segCount > 30 && liveEdge <= state.lastLiveEdge + 0.5) {
+            state.stuckCount++;
+            if (state.stuckCount >= 2) {
+                console.log('[stuck] buffer not growing, forcing reconnect');
+                if (state.reader) state.reader.cancel().catch(() => {});
+            }
+        } else {
+            state.stuckCount = 0;
+        }
+        state.lastLiveEdge = liveEdge;
+
+        // If video is before buffer start, seek to buffer start
+        if (videoEl.currentTime < buf.start(0) - 0.5) {
+            videoEl.currentTime = buf.start(0);
+        }
+
+        // Live-edge sync: if video is too far behind live edge, seek forward
+        if (!videoEl.paused && liveEdge - videoEl.currentTime > MAX_BEHIND_SECS) {
+            videoEl.currentTime = liveEdge - 2;
+        }
+
+        // Stall detection
+        if (!videoEl.paused && videoEl.readyState >= 2) {
+            if (videoEl.currentTime <= state.lastTime + 0.1 && videoEl.currentTime < liveEdge - 1) {
+                videoEl.currentTime = liveEdge - 1;
+            }
+        }
+        state.lastTime = videoEl.currentTime;
+    }, 2000);
+
+    function appendSegment(data) {
+        if (state.stopped) return;
+        if (!state.sourceBuffer || !state.ready) {
+            state.pendingData.push(data);
+            return;
+        }
+        if (state.sourceBuffer.updating) {
+            state.pendingData.push(data);
+            return;
+        }
+        const onEnd = () => {
+            state.segCount++;
+            if ((state.segCount === 2 || state.forceSeek) && state.sourceBuffer.buffered.length > 0) {
+                videoEl.currentTime = state.sourceBuffer.buffered.start(0);
+                state.forceSeek = false;
+            }
+            if (state.pendingData.length > 0) {
+                appendSegment(state.pendingData.shift());
+            }
+        };
+        const onErr = (e) => {
+            console.error('[SourceBuffer error]', e.error || e.message);
+        };
+        state.sourceBuffer.addEventListener('updateend', onEnd, { once: true });
+        state.sourceBuffer.addEventListener('error', onErr, { once: true });
+        try {
+            state.sourceBuffer.appendBuffer(data);
+        } catch (e) {
+            setTimeout(() => { if (!state.stopped && state.pendingData.length > 0) appendSegment(state.pendingData.shift()); }, 100);
+        }
+    }
+
+    function clearBuffer() {
+        return new Promise((resolve) => {
+            if (!state.sourceBuffer || state.sourceBuffer.buffered.length === 0) { resolve(); return; }
+            if (state.sourceBuffer.updating) {
+                state.sourceBuffer.addEventListener('updateend', () => {
+                    state.sourceBuffer.addEventListener('updateend', resolve, { once: true });
+                    state.sourceBuffer.remove(0, Infinity);
+                }, { once: true });
+            } else {
+                state.sourceBuffer.addEventListener('updateend', resolve, { once: true });
+                state.sourceBuffer.remove(0, Infinity);
+            }
+        });
+    }
+
+    function setupMediaSource() {
+        if (state.mediaSource) {
+            if (state.mediaSource.readyState !== 'closed') state.mediaSource.close();
+        }
+        state.ready = false;
+        state.sourceBuffer = null;
+        state.mediaSource = new MediaSource();
+        videoEl.src = URL.createObjectURL(state.mediaSource);
+        state.mediaSource.addEventListener('sourceopen', () => {
+            const types = [
+                'video/mp4;codecs="hvc1.1.6.L93.90"',
+                'video/mp4;codecs="hev1.1.6.L93.90"',
+                'video/mp4;codecs="avc1.640028"',
+                'video/mp4;codecs="avc1.42001f"',
+            ];
+            let mimeType = null;
+            for (const t of types) {
+                if (MediaSource.isTypeSupported(t)) { mimeType = t; break; }
+            }
+            if (!mimeType) return;
+            state.sourceBuffer = state.mediaSource.addSourceBuffer(mimeType);
+            state.ready = true;
+            const statusEl = document.getElementById('streamStatus');
+            if (statusEl) statusEl.style.background = '#4caf50';
+            videoEl.play().catch(() => {});
+            if (state.pendingData.length > 0) appendSegment(state.pendingData.shift());
+        }, { once: true });
+    }
+
+    async function connect() {
+        if (state.stopped) return;
+        // Only connect when job is running
+        if (!isAnyJobRunning()) {
+            state.connectTimer = setTimeout(connect, 2000);
+            return;
+        }
+
+        try {
+            const resp = await fetch(url + '&t=' + Date.now());
+            if (!resp.ok) {
+                state.connectTimer = setTimeout(connect, 2000);
+                return;
+            }
+            const reader = resp.body.getReader();
+            state.reader = reader;
+
+            let buf = new Uint8Array(0);
+            let pos = 0;
+
+            const compact = () => {
+                if (pos > 65536) {
+                    buf = buf.slice(pos);
+                    pos = 0;
+                }
+            };
+
+            const ensure = async (n) => {
+                while (pos + n > buf.length) {
+                    compact();
+                    const { done, value } = await reader.read();
+                    if (done) return false;
+                    const next = new Uint8Array(buf.length + value.length);
+                    next.set(buf, 0);
+                    next.set(value, buf.length);
+                    buf = next;
+                }
+                return true;
+            };
+
+            // Read init segment
+            if (!await ensure(4)) {
+                state.connectTimer = setTimeout(connect, 2000);
+                return;
+            }
+            let size = (buf[pos]<<24)|((buf[pos+1]&0xff)<<16)|((buf[pos+2]&0xff)<<8)|(buf[pos+3]&0xff);
+            pos += 4;
+            if (!await ensure(size)) {
+                state.connectTimer = setTimeout(connect, 2000);
+                return;
+            }
+            let init = buf.slice(pos, pos + size);
+            pos += size;
+
+            if (!state.initReceived) {
+                setupMediaSource();
+                state.pendingData.push(init);
+                state.initReceived = true;
+                while (!state.ready && !state.stopped) await new Promise(r => setTimeout(r, 10));
+            } else {
+                // Reconnect: clear old buffer, new PTS starts at 0
+                state.segCount = 0;
+                state.forceSeek = true;
+                state.pendingData = [];
+                state.stuckCount = 0;
+                state.lastLiveEdge = 0;
+                await clearBuffer();
+            }
+
+            // Read media segments
+            let segN = 0;
+            while (!state.stopped) {
+                let ok;
+                try { ok = await ensure(4); } catch(e) { break; }
+                if (!ok) break;
+                size = (buf[pos]<<24)|((buf[pos+1]&0xff)<<16)|((buf[pos+2]&0xff)<<8)|(buf[pos+3]&0xff);
+                pos += 4;
+                if (size <= 0 || size > 8*1024*1024) break;
+                try { ok = await ensure(size); } catch(e) { break; }
+                if (!ok) break;
+                let frag = buf.slice(pos, pos + size);
+                pos += size;
+
+                appendSegment(frag);
+                segN++;
+            }
+        } catch (e) {
+            // connection error
+        }
+        if (!state.stopped) {
+            state.connectTimer = setTimeout(connect, 1000);
+        }
+    }
+
+    connect();
+}
+
+function destroyMSEStream(videoId) {
+    const state = window.mseInstances?.[videoId];
+    if (!state) return;
+    state.stopped = true;
+    if (state.connectTimer) clearTimeout(state.connectTimer);
+    if (state.monitorTimer) clearInterval(state.monitorTimer);
+    try { if (state.reader) state.reader.cancel(); } catch(e) {}
+    try {
+        if (state.mediaSource && state.mediaSource.readyState !== 'closed') {
+            state.mediaSource.close();
+        }
+    } catch(e) {}
+    // Revoke object URL to free memory
+    const videoEl = document.getElementById(videoId);
+    if (videoEl && videoEl.src?.startsWith('blob:')) {
+        URL.revokeObjectURL(videoEl.src);
+        videoEl.removeAttribute('src');
+    }
+    delete window.mseInstances[videoId];
 }
 
 // ==================== HLS Video Streaming ====================

@@ -16,10 +16,16 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <signal.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 struct PreviewContext {
-  SDL_Window* window;
+  char windowName[256];
+  int imgWidth, imgHeight; // full image size (buffer allocation)
 
+  // Created in render thread (SDL + Vulkan must be same thread on Wayland)
+  SDL_Window* window;
   VkInstance instance;
   VkPhysicalDevice physDevice;
   VkDevice device;
@@ -32,7 +38,8 @@ struct PreviewContext {
   VkCommandPool pool;
   VkCommandBuffer* cmdBufs;
   VkFence* fences;
-  VkSemaphore acqSem, rendSem;
+  VkSemaphore* acqSems;
+  VkSemaphore* rendSems;
   uint32_t frame;
   uint32_t frameCount;
 
@@ -60,10 +67,15 @@ struct PreviewContext {
   VkPresentInfoKHR presentInfo;
 
   int width, height;    // swapchain/window size
-  int imgWidth, imgHeight; // full image size (buffer allocation)
   VkColorSpaceKHR colorSpace;
   uint32_t queueFam;
+  VkPresentModeKHR presentMode;
   char active;
+
+  pthread_t renderThread;
+  int presentPipe[2];   // main → render: frame ready signal
+  int readyPipe[2];     // render → main: setup complete signal
+  _Atomic int frameReady; // main thread sets, render thread consumes
 };
 
 #define CHECK_VK(call) do { \
@@ -96,7 +108,7 @@ static int recreateSwapchain(struct PreviewContext* p) {
   sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   sci.queueFamilyIndexCount = 1;
   sci.pQueueFamilyIndices = &p->queueFam;
-  sci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+  sci.presentMode = p->presentMode;
   sci.clipped = VK_TRUE;
   if (vkCreateSwapchainKHR(p->device, &sci, NULL, &p->swapchain) != VK_SUCCESS)
     return -1;
@@ -114,25 +126,24 @@ static int recreateSwapchain(struct PreviewContext* p) {
   return 0;
 }
 
-void* createPreview(const char* windowname, int row, int col){
-  struct PreviewContext* p = (struct PreviewContext*)calloc(1, sizeof(struct PreviewContext));
-  p->imgWidth = row;
-  p->imgHeight = col;
-  p->width = row;
-  p->height = col;
-  p->active = 1;
-  p->sharedFd = -1;
+static void sigintHandler(int sig) {
+  (void)sig;
+  _exit(1);
+}
 
-  // --- SDL window ---
-  assert(SDL_Init(SDL_INIT_VIDEO));
-  int winW = row / 8, winH = col / 8;
+static int setupPreview(struct PreviewContext* p) {
+  // --- SDL window (must be same thread as Vulkan on Wayland) ---
+  if (!SDL_Init(SDL_INIT_VIDEO)) {
+    fprintf(stderr, "[Preview] SDL_Init failed: %s\n", SDL_GetError());
+    return -1;
+  }
+  int winW = p->imgWidth / 8, winH = p->imgHeight / 8;
   if (winW > 480) winW = 480;
   if (winH > 480) winH = 480;
   if (winW < 320) winW = 320;
   if (winH < 320) winH = 320;
-  p->window = SDL_CreateWindow(windowname, winW, winH,
-    SDL_WINDOW_RESIZABLE);
-  assert(p->window != 0);
+  p->window = SDL_CreateWindow(p->windowName, winW, winH, SDL_WINDOW_RESIZABLE);
+  if (!p->window) return -1;
 
   // --- Vulkan instance ---
   Uint32 extCount = 0;
@@ -184,15 +195,15 @@ void* createPreview(const char* windowname, int row, int col){
 
   typedef VkResult (*PFN_vkGetMemoryFdKHR)(VkDevice, const VkMemoryGetFdInfoKHR*, int*);
   PFN_vkGetMemoryFdKHR getFd = (PFN_vkGetMemoryFdKHR)vkGetDeviceProcAddr(p->device, "vkGetMemoryFdKHR");
-  if (!getFd) { fprintf(stderr, "[Preview] vkGetMemoryFdKHR not available\n"); return NULL; }
+  if (!getFd) { fprintf(stderr, "[Preview] vkGetMemoryFdKHR not available\n"); return -1; }
 
   // --- Surface ---
   if (!SDL_Vulkan_CreateSurface(p->window, p->instance, NULL, &p->surface)) {
     fprintf(stderr, "[Preview] CreateSurface: %s\n", SDL_GetError());
-    return NULL;
+    return -1;
   }
 
-  // --- Format (prefer R8G8B8A8, then B8G8R8A8) ---
+  // --- Format ---
   uint32_t fmtN;
   vkGetPhysicalDeviceSurfaceFormatsKHR(p->physDevice, p->surface, &fmtN, NULL);
   VkSurfaceFormatKHR* fmts = malloc(fmtN * sizeof(VkSurfaceFormatKHR));
@@ -210,9 +221,11 @@ void* createPreview(const char* windowname, int row, int col){
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(p->physDevice, p->surface, &caps);
   VkExtent2D ext = caps.currentExtent;
-  if (ext.width == UINT32_MAX) { ext.width = p->width; ext.height = p->height; }
+  if (ext.width == UINT32_MAX) { ext.width = p->imgWidth; ext.height = p->imgHeight; }
   p->width = ext.width;
   p->height = ext.height;
+
+  VkPresentModeKHR presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
 
   VkSwapchainCreateInfoKHR sci = {};
   sci.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
@@ -226,10 +239,11 @@ void* createPreview(const char* windowname, int row, int col){
   sci.queueFamilyIndexCount = 1;
   uint32_t qfi = gfxFam;
   sci.pQueueFamilyIndices = &qfi;
-  sci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+  sci.presentMode = presentMode;
   sci.clipped = VK_TRUE;
   CHECK_VK(vkCreateSwapchainKHR(p->device, &sci, NULL, &p->swapchain));
   p->queueFam = gfxFam;
+  p->presentMode = presentMode;
 
   vkGetSwapchainImagesKHR(p->device, p->swapchain, &p->imgCount, NULL);
   p->images = malloc(p->imgCount * sizeof(VkImage));
@@ -259,11 +273,14 @@ void* createPreview(const char* windowname, int row, int col){
 
   VkSemaphoreCreateInfo smci = {};
   smci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-  CHECK_VK(vkCreateSemaphore(p->device, &smci, NULL, &p->acqSem));
-  CHECK_VK(vkCreateSemaphore(p->device, &smci, NULL, &p->rendSem));
+  p->acqSems = malloc(p->imgCount * sizeof(VkSemaphore));
+  p->rendSems = malloc(p->imgCount * sizeof(VkSemaphore));
+  for (uint32_t i = 0; i < p->imgCount; i++) {
+    CHECK_VK(vkCreateSemaphore(p->device, &smci, NULL, &p->acqSems[i]));
+    CHECK_VK(vkCreateSemaphore(p->device, &smci, NULL, &p->rendSems[i]));
+  }
 
   // --- Shared buffer (OPAQUE_FD export) ---
-  // 4 bytes per pixel (RGBA/BGRA), allocated at full image size
   p->frameBytes = (size_t)p->imgWidth * p->imgHeight * 4;
 
   VkBufferCreateInfo bci = {};
@@ -278,7 +295,6 @@ void* createPreview(const char* windowname, int row, int col){
   VkPhysicalDeviceMemoryProperties memProps;
   vkGetPhysicalDeviceMemoryProperties(p->physDevice, &memProps);
 
-  // Find memory type that supports OPAQUE_FD
   uint32_t typeIdx = UINT32_MAX;
   for (uint32_t i = 0; i < memProps.memoryTypeCount; i++) {
     if (!(memReq.memoryTypeBits & (1u << i))) continue;
@@ -300,7 +316,7 @@ void* createPreview(const char* windowname, int row, int col){
   }
   if (typeIdx == UINT32_MAX) {
     fprintf(stderr, "[Preview] No memory type supports OPAQUE_FD\n");
-    return NULL;
+    return -1;
   }
 
   VkExportMemoryAllocateInfo expInfo = {};
@@ -315,14 +331,13 @@ void* createPreview(const char* windowname, int row, int col){
   CHECK_VK(vkAllocateMemory(p->device, &mci, NULL, &p->sharedMem));
   CHECK_VK(vkBindBufferMemory(p->device, p->sharedBuf, p->sharedMem, 0));
 
-  // Export DMA-BUF FD
   VkMemoryGetFdInfoKHR fdInfo = {};
   fdInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
   fdInfo.memory = p->sharedMem;
   fdInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
   CHECK_VK(getFd(p->device, &fdInfo, &p->sharedFd));
 
-  // --- Intermediate image (full image size, for buffer→image then blit→swapchain) ---
+  // --- Intermediate image ---
   VkImageCreateInfo ici2 = {};
   ici2.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
   ici2.imageType = VK_IMAGE_TYPE_2D;
@@ -433,19 +448,116 @@ void* createPreview(const char* windowname, int row, int col){
 
   memset(&p->submitInfo, 0, sizeof(p->submitInfo));
   p->submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-  p->submitInfo.waitSemaphoreCount = 1;
-  p->submitInfo.pWaitSemaphores = &p->acqSem;
-  p->submitInfo.pWaitDstStageMask = &p->waitStage;
   p->submitInfo.commandBufferCount = 1;
   p->submitInfo.signalSemaphoreCount = 1;
-  p->submitInfo.pSignalSemaphores = &p->rendSem;
 
   memset(&p->presentInfo, 0, sizeof(p->presentInfo));
   p->presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
   p->presentInfo.waitSemaphoreCount = 1;
-  p->presentInfo.pWaitSemaphores = &p->rendSem;
   p->presentInfo.swapchainCount = 1;
   p->presentInfo.pSwapchains = &p->swapchain;
+
+  return 0;
+}
+
+static void* renderThreadFn(void* arg) {
+  struct PreviewContext* p = (struct PreviewContext*)arg;
+
+  if (setupPreview(p) != 0) {
+    write(p->readyPipe[1], "f", 1);
+    return NULL;
+  }
+
+  // Signal main thread: setup complete
+  write(p->readyPipe[1], "r", 1);
+
+  // Render loop: SDL_WaitEventTimeout for event pump + frame pacing
+  while (p->active) {
+    SDL_Event ev;
+    while (SDL_WaitEventTimeout(&ev, 16)) {
+      if (ev.type == SDL_EVENT_QUIT) { p->active = 0; break; }
+      if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_Q) { p->active = 0; break; }
+    }
+    if (!p->active) break;
+
+    if (!atomic_load(&p->frameReady)) continue;
+    atomic_store(&p->frameReady, 0);
+
+    uint32_t f = p->frame;
+    vkResetFences(p->device, 1, &p->fences[f]);
+
+    uint32_t imgIdx;
+    VkResult ar = vkAcquireNextImageKHR(p->device, p->swapchain, 100000000,
+                                        p->acqSems[f], NULL, &imgIdx);
+    if (ar == VK_ERROR_OUT_OF_DATE_KHR || ar == VK_SUBOPTIMAL_KHR) {
+      recreateSwapchain(p);
+      continue;
+    }
+    if (ar != VK_SUCCESS) continue;
+
+    vkResetCommandBuffer(p->cmdBufs[f], 0);
+    p->barSwapDst.image = p->images[imgIdx];
+    p->barSwapPres.image = p->images[imgIdx];
+
+    vkBeginCommandBuffer(p->cmdBufs[f], &p->binfo);
+    vkCmdPipelineBarrier(p->cmdBufs[f], VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSrcDst);
+    vkCmdCopyBufferToImage(p->cmdBufs[f], p->sharedBuf, p->srcImage,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &p->copyRegion);
+    vkCmdPipelineBarrier(p->cmdBufs[f], VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSrcSrc);
+    vkCmdPipelineBarrier(p->cmdBufs[f], VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSwapDst);
+    vkCmdBlitImage(p->cmdBufs[f],
+                   p->srcImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   p->images[imgIdx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                   1, &p->blit, VK_FILTER_LINEAR);
+    vkCmdPipelineBarrier(p->cmdBufs[f], VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSwapPres);
+    vkEndCommandBuffer(p->cmdBufs[f]);
+
+    p->submitInfo.pCommandBuffers = &p->cmdBufs[f];
+    p->submitInfo.pSignalSemaphores = &p->rendSems[f];
+    if (vkQueueSubmit(p->queue, 1, &p->submitInfo, p->fences[f]) != VK_SUCCESS)
+      continue;
+
+    p->presentInfo.pImageIndices = &imgIdx;
+    p->presentInfo.pWaitSemaphores = &p->rendSems[f];
+    vkQueuePresentKHR(p->queue, &p->presentInfo);
+
+    p->frame = (f + 1) % p->imgCount;
+  }
+
+  if (p->window) SDL_DestroyWindow(p->window);
+  return NULL;
+}
+
+
+void* createPreview(const char* windowname, int row, int col){
+  struct PreviewContext* p = (struct PreviewContext*)calloc(1, sizeof(struct PreviewContext));
+  strncpy(p->windowName, windowname, sizeof(p->windowName) - 1);
+  p->imgWidth = row;
+  p->imgHeight = col;
+  p->active = 1;
+  p->sharedFd = -1;
+
+  pipe(p->presentPipe);
+  pipe(p->readyPipe);
+  signal(SIGINT, sigintHandler);
+  pthread_create(&p->renderThread, NULL, renderThreadFn, p);
+
+  // Wait for render thread to complete setup (or fail)
+  char status;
+  read(p->readyPipe[0], &status, 1);
+  close(p->readyPipe[0]);
+  close(p->readyPipe[1]);
+
+  if (status != 'r' || p->sharedFd < 0) {
+    fprintf(stderr, "[Preview] setup failed\n");
+    free(p);
+    return NULL;
+  }
+
 
   fprintf(stderr, "[Preview] %dx%d %s, %u images, buffer=%zu bytes (img %dx%d), fd=%d\n",
           p->width, p->height,
@@ -453,6 +565,7 @@ void* createPreview(const char* windowname, int row, int col){
           p->imgCount, p->frameBytes, p->imgWidth, p->imgHeight, p->sharedFd);
   return p;
 }
+
 
 // Returns the OPAQUE_FD handle for CUDA import
 int previewGetFd(void* ptr){
@@ -469,94 +582,10 @@ size_t previewGetFrameBytes(void* ptr){
 // Triggers GPU-to-GPU copy from shared buffer → swapchain + present
 // `buffer` is the CUDA device pointer (same physical memory as sharedBuf)
 // — it is not read directly; the Vulkan buffer already contains the data.
+
 void updatePreview(void* ptr, void* buffer){
   (void)buffer; // data is already in the shared buffer
   struct PreviewContext* p = (struct PreviewContext*)ptr;
   if (!p->active) return;
-
-  // Poll events
-  SDL_Event e;
-  while (SDL_PollEvent(&e)) {
-    if (e.type == SDL_EVENT_WINDOW_RESIZED) {
-      recreateSwapchain(p);
-    } else if (e.type == SDL_EVENT_QUIT || (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_Q)) {
-      p->active = 0;
-      // Close window + cleanup
-      vkDeviceWaitIdle(p->device);
-      if (p->sharedFd >= 0) close(p->sharedFd);
-      free(p->images);
-      for (uint32_t i = 0; i < p->imgCount; i++)
-        vkDestroyFence(p->device, p->fences[i], NULL);
-      vkDestroySemaphore(p->device, p->acqSem, NULL);
-      vkDestroySemaphore(p->device, p->rendSem, NULL);
-      vkFreeCommandBuffers(p->device, p->pool, p->imgCount, p->cmdBufs);
-      vkDestroyCommandPool(p->device, p->pool, NULL);
-      vkDestroySwapchainKHR(p->device, p->swapchain, NULL);
-      vkDestroyImageView(p->device, p->srcImageView, NULL);
-      vkDestroyImage(p->device, p->srcImage, NULL);
-      vkFreeMemory(p->device, p->srcMem, NULL);
-      vkDestroyBuffer(p->device, p->sharedBuf, NULL);
-      vkFreeMemory(p->device, p->sharedMem, NULL);
-      SDL_Vulkan_DestroySurface(p->instance, p->surface, NULL);
-      vkDestroyDevice(p->device, NULL);
-      vkDestroyInstance(p->instance, NULL);
-      if (p->window) SDL_DestroyWindow(p->window);
-      SDL_Quit();
-      free(p->cmdBufs);
-      free(p->fences);
-      free(p);
-      return;
-    }
-  }
-
-  // Acquire next image
-  uint32_t imgIdx;
-  VkResult ar = vkAcquireNextImageKHR(p->device, p->swapchain, 10000000, p->acqSem, NULL, &imgIdx);
-  if (ar == VK_ERROR_OUT_OF_DATE_KHR || ar == VK_SUBOPTIMAL_KHR) {
-    recreateSwapchain(p);
-    return;
-  }
-  if (ar == VK_TIMEOUT || ar != VK_SUCCESS) return;
-
-  // Non-blocking fence check — skip frame if GPU still busy
-  if (p->frameCount >= p->imgCount) {
-    if (vkWaitForFences(p->device, 1, &p->fences[p->frame], VK_FALSE, 0) != VK_SUCCESS)
-      return;
-  }
-  vkResetFences(p->device, 1, &p->fences[p->frame]);
-  vkResetCommandBuffer(p->cmdBufs[p->frame], 0);
-
-  // Per-frame: update swapchain image index in pre-allocated structs
-  p->barSwapDst.image = p->images[imgIdx];
-  p->barSwapPres.image = p->images[imgIdx];
-
-  // Record: buffer → srcImage (1:1) → blit to swapchain (scaled) → present
-  vkBeginCommandBuffer(p->cmdBufs[p->frame], &p->binfo);
-
-  vkCmdPipelineBarrier(p->cmdBufs[p->frame], VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSrcDst);
-  vkCmdCopyBufferToImage(p->cmdBufs[p->frame], p->sharedBuf, p->srcImage,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &p->copyRegion);
-  vkCmdPipelineBarrier(p->cmdBufs[p->frame], VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSrcSrc);
-  vkCmdPipelineBarrier(p->cmdBufs[p->frame], VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSwapDst);
-  vkCmdBlitImage(p->cmdBufs[p->frame],
-                 p->srcImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                 p->images[imgIdx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                 1, &p->blit, VK_FILTER_LINEAR);
-  vkCmdPipelineBarrier(p->cmdBufs[p->frame], VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &p->barSwapPres);
-
-  vkEndCommandBuffer(p->cmdBufs[p->frame]);
-
-  // Submit + present (update per-frame pointers)
-  p->submitInfo.pCommandBuffers = &p->cmdBufs[p->frame];
-  vkQueueSubmit(p->queue, 1, &p->submitInfo, p->fences[p->frame]);
-
-  p->presentInfo.pImageIndices = &imgIdx;
-  vkQueuePresentKHR(p->queue, &p->presentInfo);
-
-  p->frame = (p->frame + 1) % p->imgCount;
-  p->frameCount++;
+  p->frameReady = 1;
 }

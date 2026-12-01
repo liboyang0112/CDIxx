@@ -80,7 +80,7 @@ int cuPlotter::initVideo(const char* filename, int fps, bool preview, bool onlin
   if(online){
     const char* sockEnv = getenv("LIVE_STREAM_SOCK");
     std::string sockPath = sockEnv ? sockEnv : "cdixx_stream.sock";
-    videoPreview[handle] = createStream(sockPath.c_str(), rows, cols);
+    videoPreview[handle] = createStream(sockPath.c_str(), rows, cols, fps);
   }else if(preview) {
     videoPreview[handle] = createPreview(filename, rows, cols);
   }
@@ -198,6 +198,40 @@ void cuPlotter::plotComplexColor(complexFormat* cudaData, bool isFrequency, Real
   bool isJPG = fname.find(".jpg")!=std::string::npos;
   if(!cuCache_data) myCuMalloc(col_rgb, cuCache_data, rows*cols);
   process_rgb(cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, phaseOnly);
+
+  // Preview + file: Vulkan window + NVENC encode to MP4
+  if(toVideo >= 0 && videoPreview[toVideo] && !isOnline[toVideo]) {
+    if (!preview_dPtr) {
+      int fd = previewGetFd(videoPreview[toVideo]);
+      size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
+      importVulkanFd(fd, sz, &preview_dPtr);
+    }
+    if (preview_dPtr) {
+      rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
+      updatePreview(videoPreview[toVideo], preview_dPtr);
+    }
+    flushVideo(videoWriterVec[toVideo], cuCache_data);
+    videoWriteNal(videoWriterVec[toVideo]);
+    return;
+  }
+
+  // NVENC encode → stream first → file
+  if(toVideo >= 0 && videoPreview[toVideo] && isOnline[toVideo]) {
+    flushVideo(videoWriterVec[toVideo], cuCache_data);
+    int nalSize;
+    const uint8_t* nal = videoGetNal(videoWriterVec[toVideo], &nalSize);
+    if(nal) {
+      updateStream(videoPreview[toVideo], nal, nalSize);
+      videoWriteNal(videoWriterVec[toVideo]);
+    }
+    return;
+  }
+  if(toVideo >= 0 && !isOnline[toVideo]) {
+    flushVideo(videoWriterVec[toVideo], cuCache_data);
+    videoWriteNal(videoWriterVec[toVideo]);
+    return;
+  }
+
   if(isJPG && toVideo<0) {
     writeJPEG_GPU(cuCache_data, rows, cols, fname.c_str(), 100);
     fmt::println("written to file {}", fname);
@@ -209,26 +243,6 @@ void cuPlotter::plotComplexColor(complexFormat* cudaData, bool isFrequency, Real
   if(toVideo>=0) {
     writeVideo = toVideo;
     pthread_create(&vid_thread, nullptr, flushVideo_thread, this);
-    if(isOnline[toVideo] && videoPreview[toVideo]) {
-      if (!streamThrottled(videoPreview[toVideo])) {
-        unsigned char* jdata = nullptr;
-        size_t jsize = 0;
-        if (encodeJPEG_GPU_toMem(cuCache_data, rows, cols, 75, &jdata, &jsize) == 0) {
-          updateStream(videoPreview[toVideo], jdata, (int)jsize);
-          free(jdata);
-        }
-      }
-    } else if(videoPreview[toVideo]) {
-      if (!preview_dPtr) {
-        int fd = previewGetFd(videoPreview[toVideo]);
-        size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
-        importVulkanFd(fd, sz, &preview_dPtr);
-      }
-      if (preview_dPtr) {
-        rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
-        updatePreview(videoPreview[toVideo], preview_dPtr);
-      }
-    }
   }else{
     writePng(fname.c_str(), cv_cache, rows, cols, 8, 1);
     fmt::println("written to file {}", fname);
@@ -281,11 +295,7 @@ void cuPlotter::saveFloat(Real* cudaData, const char* label){
   writeFloatImage(fname.c_str(), cv_float_data, rows, cols);
 }
 void cuPlotter::videoFrame(Real* cudaData){
-  if(!cv_float_data){
-    myMalloc(Real, cv_float_data, rows*cols);
-  }
-  myMemcpyD2H(cv_float_data, cudaData, rows*cols*sizeof(Real));
-  flushVideo_float(videoWriterVec[toVideo], cv_float_data);
+  (void)cudaData;
 }
 void* cuPlotter::cvtTurbo(void* icache){
   char* cache = (char*)(icache?icache:cv_cache);
@@ -312,7 +322,7 @@ void cuPlotter::plot(const char* label, bool iscolor, const char* caption){
       vid_thread = 0;
     }
     bool isJPG = std::string(fname).find(".jpg")!=std::string::npos;
-    if(isJPG && cuCache_data) {
+    if((isJPG || toVideo>=0) && cuCache_data) {
       int n = rows*cols;
       if(!cuRGB_data) myCuMalloc(uint8_t, cuRGB_data, 3*n);
       initTurboLUT();
@@ -324,18 +334,14 @@ void cuPlotter::plot(const char* label, bool iscolor, const char* caption){
     char color[3] = {-1,0,0};
     if(caption) putText(caption, 0, rows-1, rows, cols, cv_cache, 1, color);
     if(toVideo>=0) {
-      pthread_create(&vid_thread, nullptr, flushVideo_thread, this);
-      if(isOnline[toVideo] && videoPreview[toVideo]) {
-        unsigned char* jdata = nullptr;
-        size_t jsize = 0;
-        void* src = cuRGB_data ? cuRGB_data : cuCache_data;
-        if (src && !streamThrottled(videoPreview[toVideo]) &&
-            encodeJPEG_GPU_toMem(src, rows, cols, 75, &jdata, &jsize) == 0) {
-          updateStream(videoPreview[toVideo], jdata, (int)jsize);
-          free(jdata);
-        }
-      } else if(videoPreview[toVideo]) {
-        // TEST: disabled
+      void* rgb = cuRGB_data ? cuRGB_data : cuCache_data;
+      flushVideo(videoWriterVec[toVideo], rgb);
+      int nalSize;
+      const uint8_t* nal = videoGetNal(videoWriterVec[toVideo], &nalSize);
+      if(nal) {
+        if(isOnline[toVideo] && videoPreview[toVideo])
+          updateStream(videoPreview[toVideo], nal, nalSize);
+        videoWriteNal(videoWriterVec[toVideo]);
       }
       return;
     }

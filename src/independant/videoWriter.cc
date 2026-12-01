@@ -1,3 +1,6 @@
+// videoWriter.cc — NVENC HEVC encoder + MP4 file writer
+// Input: GPU col_rgb (3 bytes/pixel), Output: MP4 file + NAL access
+
 #include <assert.h>
 #include <fmt/core.h>
 #include <stdlib.h>
@@ -5,377 +8,207 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include "fmt/core.h"
-#include "memManager.hpp"
-
 extern "C" {
-#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
-#include <libavutil/opt.h>
-#include <libavutil/imgutils.h>
-#include <libswscale/swscale.h>
+#include <libavcodec/avcodec.h>
+#include <libavutil/avutil.h>
+#include <libavutil/intreadwrite.h>
 }
+// NVENC encoder (from nvenc_encode.cu in libcudaLib.so)
+extern void* nvencCreate(int width, int height, int fps);
+extern int   nvencEncode(void* ctx, const uint8_t* d_rgb, const uint8_t** out_nal, uint32_t* out_size);
+extern void  nvencDestroy(void* ctx);
 
-static const AVCodec *codec = nullptr;
+#define TIMESCALE 90000
 
 struct video {
-  AVCodecContext *c;
-  AVFormatContext *format;
-  AVFrame *frame;
-  AVPacket *pkt;
-  AVStream *stream;
-  struct SwsContext *sws_ctx;
-  int width;
-  int height;
-  bool is_hls_mode;
-  int64_t next_pts;
+  // NVENC
+  void* encoder;
+  const uint8_t* last_nal;
+  int last_nal_size;
+
+  // MP4 muxer
+  AVFormatContext* format;
+  AVStream* stream;
+  AVPacket* pkt;
+  AVCodecParameters* codecpar;
+  int frame_duration;
+  int64_t frame_count;
+
+  int width, height, fps;
 };
 
-static void* encode(void* arg) {
-  struct video* v = (struct video*)arg;
-
-  int ret = avcodec_send_frame(v->c, v->frame);
-  if (ret < 0) {
-    fmt::println(stderr, "Error sending frame: {}", av_err2str(ret));
-    return nullptr;
+// Detect keyframe in HEVC NAL
+static int is_keyframe(const uint8_t* data, int size) {
+  int p = 0;
+  while (p + 5 < size) {
+    if (data[p] == 0 && data[p+1] == 0 && data[p+2] == 0 && data[p+3] == 1) {
+      int nal_type = (data[p+4] >> 1) & 0x3F;
+      if (nal_type <= 31)
+        return (nal_type == 19 || nal_type == 20);
+      p += 4;
+    } else {
+      p++;
+    }
   }
-
-  while (1) {
-    ret = avcodec_receive_packet(v->c, v->pkt);
-    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
-      break;
-    }
-    if (ret < 0) {
-      fmt::println(stderr, "Encoding error: {}", av_err2str(ret));
-      break;
-    }
-
-    if (v->pkt->duration == 0) {
-        v->pkt->duration = 1;
-    }
-
-    av_packet_rescale_ts(v->pkt, v->c->time_base, v->stream->time_base);
-    v->pkt->stream_index = v->stream->index;
-
-    ret = av_write_frame(v->format, v->pkt);
-    if (ret < 0) {
-      fmt::println(stderr, "Write error: {}", av_err2str(ret));
-    }
-    av_packet_unref(v->pkt);
-  }
-
-  return nullptr;
+  return 0;
 }
 
-// Helper: create directory recursively
-static int mkdir_p(const char* path) {
-    char tmp[1024];
-    char *p = NULL;
-    size_t len;
+// Extract VPS/SPS/PPS for hvcC
+static AVCodecParameters* extract_codecpar(const uint8_t* nal, int size, int w, int h) {
+  // Scan for param sets
+  struct { uint8_t* data; int size; } vps = {0}, sps = {0}, pps = {0};
+  int p = 0;
+  while (p + 5 < size) {
+    if (nal[p] == 0 && nal[p+1] == 0 && nal[p+2] == 0 && nal[p+3] == 1) {
+      int nal_type = (nal[p+4] >> 1) & 0x3F;
+      int start = p + 4, end = size, q = start + 1;
+      while (q + 3 < size) {
+        if (nal[q] == 0 && nal[q+1] == 0 && nal[q+2] == 0 && nal[q+3] == 1) { end = q; break; }
+        q++;
+      }
+      int len = end - start;
+      if (nal_type == 32 && !vps.data) { vps.data = (uint8_t*)malloc(len); memcpy(vps.data, nal+start, len); vps.size = len; }
+      else if (nal_type == 33 && !sps.data) { sps.data = (uint8_t*)malloc(len); memcpy(sps.data, nal+start, len); sps.size = len; }
+      else if (nal_type == 34 && !pps.data) { pps.data = (uint8_t*)malloc(len); memcpy(pps.data, nal+start, len); pps.size = len; }
+      if (vps.data && sps.data && pps.data) break;
+      p = (end > p+4) ? end : p+4;
+    } else p++;
+  }
+  if (!vps.data || !sps.data || !pps.data) return NULL;
 
-    snprintf(tmp, sizeof(tmp), "%s", path);
-    len = strlen(tmp);
-    if (len > 0 && tmp[len - 1] == '/') tmp[len - 1] = 0;
+  int total = 4 + vps.size + 5 + sps.size + 5 + pps.size + 1;
+  uint8_t* hvcC = (uint8_t*)malloc(total);
+  int o = 0;
+  hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=1;
+  memcpy(hvcC+o, vps.data, vps.size); o += vps.size;
+  hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=1;
+  memcpy(hvcC+o, sps.data, sps.size); o += sps.size;
+  hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=0; hvcC[o++]=1;
+  memcpy(hvcC+o, pps.data, pps.size); o += pps.size;
+  hvcC[o++]=0;
+  free(vps.data); free(sps.data); free(pps.data);
 
-    for (p = tmp; *p == '/'; p++);
-    
-    for (; *p; p++) {
-        if (*p == '/') {
-            *p = 0;
-            if (mkdir(tmp, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) != 0 && errno != EEXIST) {
-                return -1;
-            }
-            *p = '/';
-        }
-    }
-    if (mkdir(tmp, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) != 0 && errno != EEXIST) {
-        return -1;
-    }
-    return 0;
+  AVCodecParameters* cp = avcodec_parameters_alloc();
+  cp->codec_id = AV_CODEC_ID_HEVC;
+  cp->codec_type = AVMEDIA_TYPE_VIDEO;
+  cp->width = w;
+  cp->height = h;
+  cp->extradata = hvcC;
+  cp->extradata_size = o;
+  return cp;
 }
 
-void* createVideo(const char* output_path, int row, int col, int fps, const char* unused) {
+void* createVideo(const char* filepath, int row, int col, int fps, const char* unused) {
   (void)unused;
 
-  myDMalloc(struct video, thisvid, 1);
-  memset(thisvid, 0, sizeof(struct video));
-  
-  if (col <= 0 || row <= 0) {
-    fmt::println(stderr, "Invalid dimensions: {}x{}", col, row);
+  struct video* v = (struct video*)calloc(1, sizeof(struct video));
+  v->width = col;
+  v->height = row;
+  v->fps = fps;
+  v->frame_duration = TIMESCALE / fps;
+
+  // Create NVENC encoder
+  v->encoder = nvencCreate(col, row, fps);
+  if (!v->encoder) {
+    fmt::println(stderr, "NVENC encoder creation failed");
     exit(1);
   }
-  if (col % 2 != 0 || row % 2 != 0) {
-    fmt::println(stderr, "NVENC requires even dimensions for YUV420P: {}x{}", col, row);
+
+  // MP4 output
+  if (avformat_alloc_output_context2(&v->format, nullptr, "mp4", filepath) < 0) {
+    fmt::println(stderr, "Could not create MP4 context");
     exit(1);
   }
-  thisvid->height = row;
-  thisvid->width = col;
-  thisvid->next_pts = 0;
+  v->stream = avformat_new_stream(v->format, nullptr);
+  v->stream->time_base = (AVRational){1, TIMESCALE};
+  v->stream->r_frame_rate = (AVRational){fps, 1};
+  // codecpar set after first frame (need VPS/SPS/PPS)
 
-  thisvid->sws_ctx = sws_getContext(
-      col, row, AV_PIX_FMT_RGB24,
-      col, row, AV_PIX_FMT_YUV420P,
-      SWS_BILINEAR, nullptr, nullptr, nullptr
-  );
-  if (!thisvid->sws_ctx) {
-    fmt::println(stderr, "Could not initialize swscale context");
-    exit(1);
+  if (!(v->format->oformat->flags & AVFMT_NOFILE)) {
+    if (avio_open(&v->format->pb, filepath, AVIO_FLAG_WRITE) < 0) {
+      fmt::println(stderr, "Could not open '{}'", filepath);
+      exit(1);
+    }
   }
-  av_log_set_level(AV_LOG_WARNING);
 
-  thisvid->pkt = av_packet_alloc();
+  v->pkt = av_packet_alloc();
+  v->last_nal = NULL;
+  v->last_nal_size = 0;
 
-  // Detect HLS mode: ONLY directory mode (trailing slash)
-  thisvid->is_hls_mode = (output_path && output_path[strlen(output_path)-1] == '/');
-
-  if (thisvid->is_hls_mode) {
-    // === HLS OUTPUT MODE (DIRECTORY ONLY) ===
-    char playlist_path[1024] = {0};
-    char segment_template[1024] = {0};
-    char hls_dir[1024] = {0};
-    
-    // SIMPLE PATH HANDLING (as requested):
-    snprintf(playlist_path, sizeof(playlist_path), "%sstream.m3u8", output_path);
-    snprintf(segment_template, sizeof(segment_template), "%sseg_%%03d.ts", output_path);
-    snprintf(hls_dir, sizeof(hls_dir), "%s", output_path);
-
-    // Ensure directory exists BEFORE avformat_write_header
-    if (mkdir_p(hls_dir) != 0) {
-        fmt::println(stderr, "Failed to create HLS directory '{}': {}", hls_dir, strerror(errno));
-        exit(1);
-    }
-
-    // CRITICAL FIX: DO NOT manually open playlist file!
-    // Instead: pass playlist_path to avformat_alloc_output_context2()
-    int ret = avformat_alloc_output_context2(&thisvid->format, nullptr, "hls", playlist_path);
-    if (!thisvid->format) {
-      fmt::println(stderr, "Could not create HLS output context");
-      exit(1);
-    }
-
-    // HLS options
-    AVDictionary* opts = nullptr;
-    av_dict_set(&opts, "hls_time", "1", 0);
-    av_dict_set(&opts, "hls_list_size", "0", 0);
-    //av_dict_set(&opts, "hls_flags", "delete_segments+omit_endlist", 0);
-    av_dict_set(&opts, "hls_segment_filename", segment_template, 0);
-    
-    // Create stream
-    thisvid->stream = avformat_new_stream(thisvid->format, nullptr);
-    if (!thisvid->stream) {
-      fmt::println(stderr, "Failed to create HLS stream");
-      exit(1);
-    }
-    thisvid->stream->time_base = (AVRational){1, fps};
-
-    // Setup HEVC NVENC encoder WITH GOP settings
-    if (!codec) codec = avcodec_find_encoder_by_name("hevc_nvenc");
-    if (!codec) {
-      fmt::println(stderr, "HEVC NVENC encoder not found");
-      exit(1);
-    }
-
-    AVCodecContext *c = thisvid->c = avcodec_alloc_context3(codec);
-    c->bit_rate = 10000000;
-    c->width = col;
-    c->height = row;
-    c->framerate = (AVRational){fps, 1};
-    c->time_base = av_inv_q(c->framerate);
-    c->pix_fmt = AV_PIX_FMT_YUV420P;
-    c->codec_tag = MKTAG('h','v','c','1');
-    c->gop_size = fps;      // Keyframe every 1 second
-    c->keyint_min = fps;
-
-    av_opt_set(c->priv_data, "tune", "ll", 0);
-    av_opt_set(c->priv_data, "profile", "main", 0);
-
-    ret = avcodec_open2(c, codec, nullptr);
-    if (ret < 0) {
-      fmt::println(stderr, "Could not open HEVC codec: {}", av_err2str(ret));
-      exit(1);
-    }
-
-    ret = avcodec_parameters_from_context(thisvid->stream->codecpar, c);
-    if (ret < 0) {
-      fmt::println(stderr, "Failed to copy codec params: {}", av_err2str(ret));
-      exit(1);
-    }
-    thisvid->stream->codecpar->codec_tag = MKTAG('h','v','c','1');
-
-    // CRITICAL: DO NOT call avio_open() here!
-    // avformat_write_header() will open the playlist file internally using thisvid->format->url
-    
-    ret = avformat_write_header(thisvid->format, &opts);
-    av_dict_free(&opts);
-    if (ret < 0) {
-      fmt::println(stderr, "Failed to write HLS header: {}", av_err2str(ret));
-      exit(1);
-    }
-
-    // Allocate encoder frame
-    AVFrame *frame = thisvid->frame = av_frame_alloc();
-    frame->format = c->pix_fmt;
-    frame->width = c->width;
-    frame->height = c->height;
-    frame->pts = 0;
-    ret = av_frame_get_buffer(frame, 0);
-    if (ret < 0) {
-      fmt::println(stderr, "Could not allocate frame buffer: {}", av_err2str(ret));
-      exit(1);
-    }
-
-    fmt::println("HLS streaming started: {}", playlist_path);
-    fmt::println("  Segments: {}", segment_template);
-    return thisvid;
-  } else {
-    // === REGULAR MP4 FILE MODE ===
-    int ret = avformat_alloc_output_context2(&thisvid->format, nullptr, "mp4", output_path);
-    if (!thisvid->format) {
-      fmt::println(stderr, "Could not create MP4 output context");
-      exit(1);
-    }
-
-    if (!codec) codec = avcodec_find_encoder_by_name("hevc_nvenc");
-    if (!codec) {
-      fmt::println(stderr, "HEVC NVENC encoder not found");
-      exit(1);
-    }
-
-    thisvid->stream = avformat_new_stream(thisvid->format, codec);
-    if (!thisvid->stream) {
-      fmt::println(stderr, "Failed to create stream");
-      exit(1);
-    }
-
-    AVCodecContext *c = thisvid->c = avcodec_alloc_context3(codec);
-    c->bit_rate = 8000000;
-    c->width = col;
-    c->height = row;
-    c->framerate = (AVRational){fps, 1};
-    c->time_base = av_inv_q(c->framerate);
-    c->pix_fmt = AV_PIX_FMT_YUV420P;
-    c->codec_tag = MKTAG('h','v','c','1');
-    c->gop_size = fps;
-    c->keyint_min = fps;
-
-    av_opt_set(c->priv_data, "tune", "ll", 0);
-    av_opt_set(c->priv_data, "profile", "main", 0);
-
-    ret = avcodec_open2(c, codec, nullptr);
-    if (ret < 0) {
-      fmt::println(stderr, "Could not open codec: {}", av_err2str(ret));
-      exit(1);
-    }
-
-    ret = avcodec_parameters_from_context(thisvid->stream->codecpar, c);
-    if (ret < 0) {
-      fmt::println(stderr, "Failed to copy codec params: {}", av_err2str(ret));
-      exit(1);
-    }
-    thisvid->stream->codecpar->codec_tag = MKTAG('h','v','c','1');
-
-    if (!(thisvid->format->oformat->flags & AVFMT_NOFILE)) {
-      ret = avio_open(&thisvid->format->pb, output_path, AVIO_FLAG_WRITE);
-      if (ret < 0) {
-        fmt::println(stderr, "Could not open output file '{}': {}", output_path, av_err2str(ret));
-        exit(1);
-      }
-    }
-
-    ret = avformat_write_header(thisvid->format, nullptr);
-    if (ret < 0) {
-      fmt::println(stderr, "Failed to write header: {}", av_err2str(ret));
-      exit(1);
-    }
-
-    AVFrame *frame = thisvid->frame = av_frame_alloc();
-    frame->format = c->pix_fmt;
-    frame->width = c->width;
-    frame->height = c->height;
-    frame->pts = 0;
-    ret = av_frame_get_buffer(frame, 0);
-    if (ret < 0) {
-      fmt::println(stderr, "Could not allocate frame buffer: {}", av_err2str(ret));
-      exit(1);
-    }
-
-    return thisvid;
-  }
+  fmt::println("Video writer: NVENC HEVC {}x{} @ {} fps → {}", col, row, fps, filepath);
+  return v;
 }
 
-void flushVideo(void* ptr, void* buffer) {
-  struct video* thisvid = (struct video*)ptr;
-  
-  const uint8_t* src_data[1] = {(const uint8_t*)buffer};
-  int src_stride[1] = {thisvid->width * 3};
-  
-  sws_scale(
-      thisvid->sws_ctx,
-      src_data, src_stride,
-      0, thisvid->height,
-      thisvid->frame->data, thisvid->frame->linesize
-  );
+void flushVideo(void* ptr, const void* d_rgb) {
+  struct video* v = (struct video*)ptr;
 
-  thisvid->frame->pts = thisvid->next_pts++;
-  encode(thisvid);
-}
-
-void flushVideo_float(void* ptr, void* buffer) {
-  struct video* thisvid = (struct video*)ptr;
-  float* float_data = (float*)buffer;
-
-  uint8_t* rgb_buf = (uint8_t*)av_malloc(thisvid->width * thisvid->height * 3);
-  if (!rgb_buf) {
-    fmt::println(stderr, "Failed to allocate RGB buffer for float conversion");
+  const uint8_t* nal;
+  uint32_t nal_size;
+  if (nvencEncode(v->encoder, (const uint8_t*)d_rgb, &nal, &nal_size) < 0)
     return;
-  }
-  
-  for (int i = 0; i < thisvid->width * thisvid->height; i++) {
-    float val = float_data[i];
-    if (val < 0.0f) val = 0.0f;
-    else if (val > 1.0f) val = 1.0f;
-    uint8_t byte = (uint8_t)(val * 255.0f);
-    rgb_buf[i*3 + 0] = byte;
-    rgb_buf[i*3 + 1] = byte;
-    rgb_buf[i*3 + 2] = byte;
+  if (nal_size == 0) return;
+
+  v->last_nal = nal;
+  v->last_nal_size = (int)nal_size;
+}
+
+void videoWriteNal(void* ptr) {
+  struct video* v = (struct video*)ptr;
+  if (!v->last_nal || v->last_nal_size <= 0) return;
+
+  const uint8_t* nal = v->last_nal;
+  int nal_size = v->last_nal_size;
+
+  // First frame: init muxer
+  if (v->frame_count == 0) {
+    if (!v->stream->codecpar->extradata) {
+      v->codecpar = extract_codecpar(nal, nal_size, v->width, v->height);
+      if (!v->codecpar) return;
+      avcodec_parameters_copy(v->stream->codecpar, v->codecpar);
+      v->stream->codecpar->codec_tag = MKTAG('h','v','c','1');
+    }
+    if (avformat_write_header(v->format, nullptr) < 0) return;
   }
 
-  flushVideo(ptr, rgb_buf);
-  av_free(rgb_buf);
+  // Write packet
+  AVBufferRef* buf = av_buffer_alloc(nal_size);
+  if (!buf) return;
+  memcpy(buf->data, nal, nal_size);
+  av_packet_unref(v->pkt);
+  v->pkt->data = buf->data;
+  v->pkt->size = nal_size;
+  v->pkt->buf = buf;
+  v->pkt->pts = v->pkt->dts = v->frame_count * v->frame_duration;
+  v->pkt->duration = v->frame_duration;
+  v->pkt->stream_index = 0;
+  if (is_keyframe(nal, nal_size))
+    v->pkt->flags |= AV_PKT_FLAG_KEY;
+
+  av_interleaved_write_frame(v->format, v->pkt);
+  av_packet_unref(v->pkt);
+  v->frame_count++;
+}
+
+const uint8_t* videoGetNal(void* ptr, int* size) {
+  struct video* v = (struct video*)ptr;
+  *size = v->last_nal_size;
+  return v->last_nal;
 }
 
 void saveVideo(void* ptr) {
   struct video* v = (struct video*)ptr;
 
-  avcodec_send_frame(v->c, nullptr);
-  int ret;
-  while (1) {
-    ret = avcodec_receive_packet(v->c, v->pkt);
-    if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN)) break;
-    if (ret < 0) {
-      fmt::println(stderr, "Flush error: {}", av_err2str(ret));
-      break;
-    }
-
-    if (v->pkt->duration == 0) {
-        v->pkt->duration = 1;
-    }
-
-    av_packet_rescale_ts(v->pkt, v->c->time_base, v->stream->time_base);
-    v->pkt->stream_index = v->stream->index;
-    av_write_frame(v->format, v->pkt);
-    av_packet_unref(v->pkt);
+  if (v->format && v->format->pb) {
+    if (v->frame_count > 0)
+      av_write_trailer(v->format);
+    if (!(v->format->oformat->flags & AVFMT_NOFILE))
+      avio_closep(&v->format->pb);
+    avformat_free_context(v->format);
   }
-
-  av_write_trailer(v->format);
-
-  if (!(v->format->oformat->flags & AVFMT_NOFILE)) {
-    avio_closep(&v->format->pb);
-  }
-  avformat_free_context(v->format);
-  avcodec_free_context(&v->c);
-  av_frame_free(&v->frame);
-  av_packet_free(&v->pkt);
-  sws_freeContext(v->sws_ctx);
-  myFree(v);
+  if (v->pkt) av_packet_free(&v->pkt);
+  if (v->codecpar) avcodec_parameters_free(&v->codecpar);
+  nvencDestroy(v->encoder);
+  free(v);
+  fmt::println("Video saved ({} frames)", (int)v->frame_count);
 }

@@ -288,7 +288,7 @@ document.getElementById("runPtychoBtn")?.addEventListener('click', async () => {
     showNotification('Reconstruction started! Live stream connecting...', 'success');
 
     const sockPath = repo + workpath + '/cdixx_stream.sock';
-    connectMJPEGStream('ptychoStreamImg', 'ptychoStream', sockPath);
+    connectFMP4Stream('ptychoStreamImg', 'ptychoStream', sockPath);
 });
 
 function onReconstructionComplete(btnId) {

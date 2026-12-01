@@ -1,58 +1,66 @@
 <?php
-// Pass-through proxy: connects to Unix socket and streams raw data to browser
-// The C++ side already sends complete HTTP + multipart MJPEG
+// live.php — reads fMP4 from Unix socket, serves to browser via HTTP
+// Protocol from socket: [4-byte BE size][fMP4 data] repeated
 // Usage: /live.php?sock=/full/path/to/cdixx_stream.sock
 
-// Tell nginx NOT to buffer this response
-header('X-Accel-Buffering: no');
-header('Content-Type: multipart/x-mixed-replace; boundary=frame');
-header('Cache-Control: no-cache, no-store');
+set_time_limit(0);
 
-// Disable ALL PHP output buffering
+// Disable all output buffering
 while (ob_get_level()) ob_end_clean();
-ob_implicit_flush(true);
+ini_set('output_buffering', '0');
+ini_set('zlib.output_compression', '0');
 
-$sockPath = isset($_GET['sock']) ? $_GET['sock'] : '';
-if (empty($sockPath) || !preg_match('/^[\w.\-\/]+$/', $sockPath)) {
+header('Content-Type: application/octet-stream');
+header('X-Accel-Buffering: no');
+header('Cache-Control: no-cache');
+
+$sock_path = isset($_GET['sock']) ? $_GET['sock'] : '';
+if (empty($sock_path)) {
     http_response_code(400);
-    header('Content-Type: text/plain');
-    echo 'Invalid sock parameter';
-    exit;
+    die("Missing sock parameter");
 }
 
-// Resolve relative to this directory (CDIxx html/)
-if ($sockPath[0] !== '/') {
-    $sockPath = __DIR__ . '/' . $sockPath;
+// Resolve relative to this directory
+if ($sock_path[0] !== '/') {
+    $sock_path = __DIR__ . '/' . $sock_path;
 }
 
-if (!file_exists($sockPath)) {
-    http_response_code(502);
-    header('Content-Type: text/plain');
-    echo 'Socket not found: ' . $sockPath;
-    exit;
-}
-
-$fp = @stream_socket_client('unix://' . $sockPath, $errno, $errstr, 5);
+$fp = @fsockopen('unix://' . $sock_path);
 if (!$fp) {
-    http_response_code(502);
-    header('Content-Type: text/plain');
-    echo 'Connect failed: ' . $errstr;
-    exit;
+    http_response_code(503);
+    die("Stream not available");
 }
 
-stream_set_blocking($fp, false);
+stream_set_blocking($fp, true);
+$seg_count = 0;
 
-// Pure pass-through: read chunks, echo immediately
 while (true) {
     if (connection_aborted()) break;
-    $data = fread($fp, 65536);
-    if ($data === '' || $data === false) {
-        if (feof($fp)) break;
-        usleep(1000);
-        continue;
+
+    // Read 4-byte BE size
+    $hdr = '';
+    while (strlen($hdr) < 4) {
+        $c = fread($fp, 4 - strlen($hdr));
+        if ($c === false || $c === '') break;
+        $hdr .= $c;
     }
-    echo $data;
+    if (strlen($hdr) < 4) break;
+
+    $size = unpack('N', $hdr)[1];
+    if ($size <= 0 || $size > 8 * 1024 * 1024) break;
+
+    // Read the data
+    $data = '';
+    while (strlen($data) < $size) {
+        $chunk = fread($fp, $size - strlen($data));
+        if ($chunk === false || $chunk === '') break;
+        $data .= $chunk;
+    }
+    if (strlen($data) < $size) break;
+
+    echo $hdr . $data;
     flush();
+    $seg_count++;
 }
 
-@fclose($fp);
+fclose($fp);
