@@ -500,6 +500,7 @@ let _pollInterval = null;
 
 function startPolling(workdir, type, logElId, onComplete) {
     stopPolling();
+    const startTime = Date.now();
     const doPoll = async () => {
         try {
             const resp = await fetch(`api_status.php?workdir=${encodeURIComponent(workdir)}&type=${type}&_t=${Date.now()}`);
@@ -514,7 +515,8 @@ function startPolling(workdir, type, logElId, onComplete) {
                 if (atBottom) logEl.scrollTop = logEl.scrollHeight;
             }
 
-            if (data.running === false) {
+            // Grace period: ignore "not running" for first 5s (PID file write race on slow FS)
+            if (data.running === false && Date.now() - startTime > 5000) {
                 stopPolling();
                 if (onComplete) onComplete();
             }
@@ -605,6 +607,15 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
     videoEl.removeAttribute('src');
     videoEl.load();
 
+    // Diagnostic: log video state when it stalls
+    videoEl.addEventListener('waiting', () => {
+        if (state.stopped || !state.sourceBuffer) return;
+        const buf = state.sourceBuffer.buffered;
+        const ranges = [];
+        for (let i = 0; i < buf.length; i++) ranges.push(`[${buf.start(i).toFixed(2)},${buf.end(i).toFixed(2)}]`);
+        console.log(`[waiting] t=${videoEl.currentTime.toFixed(3)} paused=${videoEl.paused} readyState=${videoEl.readyState} buffered=${ranges.join(' ')} segCount=${state.segCount}`);
+    });
+
     const url = 'live.php?sock=' + encodeURIComponent(sockPath);
 
     const state = {
@@ -642,6 +653,9 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
         const buf = state.sourceBuffer.buffered;
         if (buf.length === 0) { state.lastTime = videoEl.currentTime; return; }
         const liveEdge = buf.end(buf.length - 1);
+        const ranges = [];
+        for (let i = 0; i < buf.length; i++) ranges.push(`[${buf.start(i).toFixed(2)},${buf.end(i).toFixed(2)}]`);
+        console.log(`[monitor] t=${videoEl.currentTime.toFixed(3)} paused=${videoEl.paused} rs=${videoEl.readyState} buffered=${ranges.join(' ')} liveEdge=${liveEdge.toFixed(2)} lastTime=${state.lastTime.toFixed(3)} segCount=${state.segCount} pending=${state.pendingData.length}`);
 
         // Buffer stuck detection
         if (state.segCount > 30 && liveEdge <= state.lastLiveEdge + 0.5) {
@@ -665,10 +679,12 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
             videoEl.currentTime = liveEdge - 2;
         }
 
-        // Stall detection
-        if (!videoEl.paused && videoEl.readyState >= 2) {
-            if (videoEl.currentTime <= state.lastTime + 0.1 && videoEl.currentTime < liveEdge - 1) {
-                videoEl.currentTime = liveEdge - 1;
+        // Stall detection: video not advancing and buffer has data ahead
+        if (!videoEl.paused && videoEl.currentTime <= state.lastTime + 0.1) {
+            if (liveEdge > videoEl.currentTime + 0.3) {
+                // Hard seek near live edge — for live stream always show latest
+                videoEl.currentTime = liveEdge - 0.5;
+                videoEl.play().catch(() => {});
             }
         }
         state.lastTime = videoEl.currentTime;
@@ -689,6 +705,23 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
             if ((state.segCount === 2 || state.forceSeek) && state.sourceBuffer.buffered.length > 0) {
                 videoEl.currentTime = state.sourceBuffer.buffered.start(0);
                 state.forceSeek = false;
+            }
+            // Video stalled at old buffer end, new data extends it — nudge to resume
+            if (state.segCount > 2 && !videoEl.paused) {
+                const buf = state.sourceBuffer.buffered;
+                if (buf.length > 0) {
+                    const liveEdge = buf.end(buf.length - 1);
+                    if (liveEdge - videoEl.currentTime > 0.5) {
+                        videoEl.currentTime = videoEl.currentTime;
+                        videoEl.play().catch(() => {});
+                    }
+                }
+            }
+            if (state.segCount <= 5 || state.segCount % 10 === 0) {
+                const buf = state.sourceBuffer.buffered;
+                const ranges = [];
+                for (let i = 0; i < buf.length; i++) ranges.push(`[${buf.start(i).toFixed(2)},${buf.end(i).toFixed(2)}]`);
+                console.log(`[append#${state.segCount}] video.t=${videoEl.currentTime.toFixed(3)} paused=${videoEl.paused} rs=${videoEl.readyState} buffered=${ranges.join(' ')} pending=${state.pendingData.length}`);
             }
             if (state.pendingData.length > 0) {
                 appendSegment(state.pendingData.shift());
@@ -754,13 +787,16 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
         if (state.stopped) return;
         // Only connect when job is running
         if (!isAnyJobRunning()) {
+            console.log('[fmp4] connect: job not running, retry in 2s');
             state.connectTimer = setTimeout(connect, 2000);
             return;
         }
 
         try {
+            console.log('[fmp4] connect: fetching', url);
             const resp = await fetch(url + '&t=' + Date.now());
             if (!resp.ok) {
+                console.log('[fmp4] connect: HTTP', resp.status, 'retry in 2s');
                 state.connectTimer = setTimeout(connect, 2000);
                 return;
             }
@@ -792,6 +828,7 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
 
             // Read init segment
             if (!await ensure(4)) {
+                console.log('[fmp4] connect: empty response (init not ready), retry in 2s');
                 state.connectTimer = setTimeout(connect, 2000);
                 return;
             }

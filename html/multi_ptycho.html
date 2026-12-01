@@ -664,6 +664,10 @@
             btn.className = 'layui-btn layui-btn-danger';
             window.reconstructionState.isRunning = false;
             window.reconstructionState.outputName = null;
+            document.getElementById('streamStatus').style.background = '#f44336';
+            const outName = document.getElementById('multiPtychoOutputName').value || 'out';
+            showFallbackVideoMJPEG('multiPtychoStreamImg', 'multiPtychoStream',
+                repo + workpath + '/' + outName + '/recon_object.mp4');
           }
           return;
         }
@@ -675,19 +679,28 @@
         btn.innerHTML = '<i class="layui-icon layui-icon-close"></i> Terminate Reconstruction';
         btn.className = 'layui-btn layui-btn-warm';
 
-        fetch(url_cmd, { method: 'POST', body: `./runMultiPtycho.sh ${path}` })
-          .then(resp => resp.text())
+        fetch('api_run.php', { method: 'POST', body: `./runMultiPtycho.sh ${path}` })
+          .then(resp => resp.json())
           .then(data => {
-            document.getElementById('multiPtycholog').innerText = data;
-            window.reconstructionState.isRunning = false;
-            btn.innerHTML = '<i class="layui-icon layui-icon-play"></i> Run Reconstruction';
-            btn.className = 'layui-btn layui-btn-danger';
-
-            loadImage();
-            showNotification('Reconstruction completed', 'success');
+            if (data.output) {
+              document.getElementById('multiPtycholog').innerText = data.output;
+            }
+            startPolling(repo + workpath, 'multiptycho', 'multiPtycholog', () => {
+              window.reconstructionState.isRunning = false;
+              window.reconstructionState.outputName = null;
+              btn.innerHTML = '<i class="layui-icon layui-icon-play"></i> Run Reconstruction';
+              btn.className = 'layui-btn layui-btn-danger';
+              document.getElementById('streamStatus').style.background = '#f44336';
+              const outName = document.getElementById('multiPtychoOutputName').value || 'out';
+              showFallbackVideoMJPEG('multiPtychoStreamImg', 'multiPtychoStream',
+                  repo + workpath + '/' + outName + '/recon_object.mp4');
+              loadImage();
+              showNotification('Reconstruction completed', 'success');
+            });
           })
           .catch(err => {
             console.error('Reconstruction error:', err);
+            stopPolling();
             window.reconstructionState.isRunning = false;
             btn.innerHTML = '<i class="layui-icon layui-icon-play"></i> Run Reconstruction';
             btn.className = 'layui-btn layui-btn-danger';
