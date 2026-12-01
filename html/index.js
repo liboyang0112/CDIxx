@@ -257,7 +257,7 @@ document.getElementById("cdi_btn")?.addEventListener('click', async () => {
     showNotification('CDI reconstruction started! Live stream connecting...', 'success');
 
     const sockPath = repo + workpath + '/cdixx_stream.sock';
-    connectMJPEGStream('cdixxStream', 'cdixxVideo', sockPath);
+    connectFMP4Stream('cdixxStream', 'cdixxVideo', sockPath);
 });
 
 function onCDIComplete() {

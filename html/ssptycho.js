@@ -361,7 +361,7 @@ document.getElementById("runSSPtychoBtn")?.addEventListener('click', async () =>
     showNotification('Reconstruction started! Live stream connecting...', 'success');
 
     const sockPath = repo + workpath + '/cdixx_stream.sock';
-    connectMJPEGStream('ssptychoStream', 'ssptychoStreamVideo', sockPath);
+    connectFMP4Stream('ssptychoStream', 'ssptychoStreamVideo', sockPath);
 });
 
 // ==================== GPU Selection ====================
