@@ -147,8 +147,6 @@ void* nvencCreate(int width, int height, int fps) {
 
   ctx->out_buf = (uint8_t*)malloc(MAX_NAL_SIZE);
   ctx->out_size = 0;
-
-  fprintf(stderr, "[nvenc] HEVC %dx%d @ %d fps (RGB input)\n", width, height, fps);
   return ctx;
 }
 
@@ -223,5 +221,4 @@ void nvencDestroy(void* handle) {
   ctx->nvenc.nvEncDestroyEncoder(ctx->encoder);
   free(ctx->out_buf);
   free(ctx);
-  fprintf(stderr, "[nvenc] destroyed\n");
 }

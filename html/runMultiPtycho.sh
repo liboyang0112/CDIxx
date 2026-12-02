@@ -6,11 +6,12 @@ if [ -z "$WORKDIR" ] || [ ! -d "$WORKDIR" ]; then
   exit 1
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$WORKDIR"
 
 # Source environment
 source "${HOME}/myenv.sh"
-source selectGPU.sh 2>/dev/null
+source "$SCRIPT_DIR/selectGPU.sh" 2>/dev/null
 rm -f cdixx_stream.sock
 
 TRACKING_FILE=".multiptycho_run_${USER}_$(date +%s)"

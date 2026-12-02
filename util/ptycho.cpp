@@ -815,6 +815,40 @@ class ptycho : public readConfig{
       plt.plotComplexColor(pupilpatternWave, 0, 1, "ptycho_probe_afterIter", 1);
       plt.saveComplex(pupilpatternWave, "ptycho_probe_afterIter");
       plt.plotComplex(pupilpatternWave, MOD2, 0, 0.5, "recon_probe");
+
+      // === Probe propagation visualization ===
+      {
+        Real stepsize = -100;  // microns, backward propagation
+        Real start = 0;
+        Real end = -20000;  // -20mm
+        int steps = (int)((end - start) / stepsize);
+        Real s_over_lambda2 = pow(lambda / (resolution * (row / 1.0)), 2);
+        Real dz_over_lambda = 2 * M_PI * stepsize / lambda;
+
+        myCuDMalloc(complexFormat, d_wave, row * column);
+        myCuDMalloc(complexFormat, d_propagated, row * column);
+        myMemcpyD2D(d_wave, pupilpatternWave, row * column * sizeof(complexFormat));
+
+        myFFT(d_wave, d_wave);
+        cudaConvertFO(d_wave);
+        applyNorm(d_wave, 1. / (row * column));
+
+        resize_cuda_image(row, column);
+        int handle = plt.initVideo("probe_propagate.mp4", 4, 0, 0);
+        plt.toVideo = handle;
+        multiplyPropagatePhase(d_wave, (start / stepsize) * dz_over_lambda, s_over_lambda2);
+        for (int i = 0; i < steps; i++) {
+          multiplyPropagatePhase(d_wave, dz_over_lambda, s_over_lambda2);
+          cudaConvertFO(d_wave, d_propagated);
+          myIFFT(d_propagated, d_propagated);
+          plt.plotComplexColor(d_propagated, 0, 0.3, ("probe_z_" + to_string(start + (i + 1) * stepsize)).c_str(), 0, 0);
+        }
+        plt.toVideo = -1;
+        plt.saveVideo(handle);
+        myCuFree(d_wave);
+        myCuFree(d_propagated);
+      }
+
       propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWave, pupilpatternWave);
       plt.plotComplexColor(pupilpatternWave, 0, 0.5, "recon_pupil");
       if(positionUncertainty>1e-3){

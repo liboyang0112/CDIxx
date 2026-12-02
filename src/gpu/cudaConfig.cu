@@ -684,7 +684,7 @@ cuFunc(multiplyPropagatePhase,(complexFormat* amp, Real a, Real b),(amp,a,b),{ /
       amp[index] = cuComplex(); // ignore evanescent wave
       return;
     }
-    Real phase = a*sqrtf(square);
+    Real phase = a*(sqrtf(square)-1);
     sincosf(phase, &phasefactor.y, &phasefactor.x);
     amp[index] *= phasefactor;
     })
