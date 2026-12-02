@@ -43,7 +43,7 @@ int main() {
   multiply(cimage, cimage, image);
   */
 
-  pupilFuncSS(cimage, 50, pupilsize, 3);
+  pupilFuncSS(cimage, pupilsize, 3);
   applyNorm(cimage, 2);
   //applyGaussMult(cimage, cimage, 384, 0);
   resize_cuda_image(pupilsize, pupilsize);

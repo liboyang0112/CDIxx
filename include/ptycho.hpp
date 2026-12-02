@@ -12,8 +12,8 @@ void updateObjectAndProbeStep(complexFormat* object, complexFormat* probe, compl
 void updateObjectStepAndProbeStep(complexFormat* object, complexFormat* probe, complexFormat* probeStep, complexFormat* U, Real mod2maxProbe, Real mod2maxObj, Real norm = 1);
 void random(complexFormat* object, void *state);
 void randommul(complexFormat* object, void *state, Real phase);
-void pupilFunc(complexFormat* object, Real r, Real pupilsize);
-void pupilFuncSS(complexFormat* object, Real r, Real pupilsize, int period);
+void pupilFunc(complexFormat* object, Real pupilsize);
+void pupilFuncSS(complexFormat* object, Real pupilsize, int period);
 void multiplyx(complexFormat* object, complexFormat* out);
 void multiplyy(complexFormat* object, complexFormat* out);
 void calcPartial(Real* out, complexFormat* object, complexFormat* Fn, Real* pattern, Real* beamstop);

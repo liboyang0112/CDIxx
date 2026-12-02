@@ -57,7 +57,7 @@ static int is_keyframe(const uint8_t* data, int size) {
 // Extract VPS/SPS/PPS for hvcC
 static AVCodecParameters* extract_codecpar(const uint8_t* nal, int size, int w, int h) {
   // Scan for param sets
-  struct { uint8_t* data; int size; } vps = {0}, sps = {0}, pps = {0};
+  struct { uint8_t* data; int size; } vps = {}, sps = {}, pps = {};
   int p = 0;
   while (p + 5 < size) {
     if (nal[p] == 0 && nal[p+1] == 0 && nal[p+2] == 0 && nal[p+3] == 1) {

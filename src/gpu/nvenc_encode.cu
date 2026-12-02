@@ -77,7 +77,7 @@ void* nvencCreate(int width, int height, int fps) {
     return NULL;
   }
 
-  NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS sp = {0};
+  NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS sp = {};
   sp.version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
   sp.deviceType = NV_ENC_DEVICE_TYPE_CUDA;
   sp.device = (void*)ctx->cuCtx;
@@ -85,7 +85,7 @@ void* nvencCreate(int width, int height, int fps) {
   ctx->nvenc.nvEncOpenEncodeSessionEx(&sp, &ctx->encoder);
   nvencCheck(NV_ENC_SUCCESS, "OpenSession", ctx);
 
-  NV_ENC_INITIALIZE_PARAMS ip = {0};
+  NV_ENC_INITIALIZE_PARAMS ip = {};
   ip.version = NV_ENC_INITIALIZE_PARAMS_VER;
   ip.encodeGUID = NV_ENC_CODEC_HEVC_GUID;
   ip.presetGUID = NV_ENC_PRESET_P3_GUID;
@@ -98,7 +98,7 @@ void* nvencCreate(int width, int height, int fps) {
   ip.enablePTD = 1;
   ip.tuningInfo = NV_ENC_TUNING_INFO_LOW_LATENCY;
 
-  NV_ENC_CONFIG cfg = {0};
+  NV_ENC_CONFIG cfg = {};
   cfg.version = NV_ENC_CONFIG_VER;
   cfg.profileGUID = NV_ENC_CODEC_PROFILE_AUTOSELECT_GUID;
   cfg.frameFieldMode = NV_ENC_PARAMS_FRAME_FIELD_MODE_FRAME;
@@ -120,7 +120,7 @@ void* nvencCreate(int width, int height, int fps) {
   size_t abgr_bytes = (size_t)width * height * 4;
   for (int i = 0; i < NUM_IN_BUF; i++) {
     cudaMalloc((void**)&ctx->d_in[i], abgr_bytes);
-    NV_ENC_REGISTER_RESOURCE rr = {0};
+    NV_ENC_REGISTER_RESOURCE rr = {};
     rr.version = NV_ENC_REGISTER_RESOURCE_VER;
     rr.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_CUDADEVICEPTR;
     rr.width = width; rr.height = height; rr.pitch = width * 4;
@@ -129,7 +129,7 @@ void* nvencCreate(int width, int height, int fps) {
     rr.bufferUsage = NV_ENC_INPUT_IMAGE;
     ctx->nvenc.nvEncRegisterResource(ctx->encoder, &rr);
     nvencCheck(NV_ENC_SUCCESS, "RegisterResource", ctx);
-    NV_ENC_MAP_INPUT_RESOURCE mr = {0};
+    NV_ENC_MAP_INPUT_RESOURCE mr = {};
     mr.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
     mr.registeredResource = rr.registeredResource;
     ctx->nvenc.nvEncMapInputResource(ctx->encoder, &mr);
@@ -138,7 +138,7 @@ void* nvencCreate(int width, int height, int fps) {
   }
 
   for (int i = 0; i < NUM_OUT_BUF; i++) {
-    NV_ENC_CREATE_BITSTREAM_BUFFER cb = {0};
+    NV_ENC_CREATE_BITSTREAM_BUFFER cb = {};
     cb.version = NV_ENC_CREATE_BITSTREAM_BUFFER_VER;
     ctx->nvenc.nvEncCreateBitstreamBuffer(ctx->encoder, &cb);
     nvencCheck(NV_ENC_SUCCESS, "CreateBitstream", ctx);
@@ -162,7 +162,7 @@ int nvencEncode(void* handle, const uint8_t* d_rgb, const uint8_t** out_nal, uin
   int blocks = (n + threads - 1) / threads;
   rgbToABGR<<<blocks, threads>>>(d_rgb, ctx->d_in[buf], n);
 
-  NV_ENC_PIC_PARAMS pp = {0};
+  NV_ENC_PIC_PARAMS pp = {};
   pp.version = NV_ENC_PIC_PARAMS_VER;
   pp.inputWidth = ctx->width;
   pp.inputHeight = ctx->height;
@@ -181,7 +181,7 @@ int nvencEncode(void* handle, const uint8_t* d_rgb, const uint8_t** out_nal, uin
     return -1;
   }
 
-  NV_ENC_LOCK_BITSTREAM lb = {0};
+  NV_ENC_LOCK_BITSTREAM lb = {};
   lb.version = NV_ENC_LOCK_BITSTREAM_VER;
   lb.outputBitstream = ctx->d_out[ctx->frame_idx % NUM_OUT_BUF];
   st = ctx->nvenc.nvEncLockBitstream(ctx->encoder, &lb);

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_LINK_DEPENDS_NO_SHARED TRUE) #We set this to prevent relink after library changes for a faster recompilation
 set(CMAKE_CXX_COMPILER "clang++") #compiler, gcc can be alteratives, or install it by `apt install llvm-17`
-set(CMAKE_CUDA_COMPILER "/usr/local/cuda/bin/nvcc") #compiler, gcc can be alteratives, or install it by `apt install llvm-17`
+set(CMAKE_CUDA_COMPILER "clang++") #compiler, gcc can be alteratives, or install it by `apt install llvm-17`
 set(CMAKE_C_COMPILER "clang") #compiler, gcc can be alteratives, or install it by `apt install llvm-17`
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON ) #for vim ale grammar check
 set(CMAKE_CXX_STANDARD 20)
@@ -10,7 +10,7 @@ project(CDIxx LANGUAGES CXX C)
 #Prerequisite: gsl freetype libpng libtiff
 #Optional: Python(Numpy, skbuild, Cython), VTK
 
-set(compileVTK FALSE)
+set(compileVTK False)
 
 add_compile_options(-Wall -Wextra)
 
@@ -169,13 +169,19 @@ if(USE_HIP)
 
       target_link_libraries(${GPU_LIB_TARGET} memManager_cc imgio_cc hipfft hiprtc hipsolver)
     else()
-      set(CMAKE_CUDA_ARCHITECTURES native)  # Or use native
+      # Auto-detect GPU architecture (clang doesn't support "native")
+      execute_process(
+        COMMAND nvidia-smi --query-gpu=compute_cap --format=csv,noheader
+        OUTPUT_VARIABLE _gpu_cc
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+      )
+      string(REPLACE "." "" CMAKE_CUDA_ARCHITECTURES "${_gpu_cc}")
+      message(STATUS "Auto-detected CUDA architecture: sm_${CMAKE_CUDA_ARCHITECTURES}")
       set(CUDA_TOOLKIT_ROOT_DIR "/usr/local/cuda") # Update this path if necessary
       include_directories(${CUDA_TOOLKIT_ROOT_DIR}/include)
       link_directories(${CUDA_TOOLKIT_ROOT_DIR}/lib64)
       #set(CMAKE_CUDA_FLAGS "-Wno-unknown-cuda-version") #clang
-      set(CMAKE_CUDA_FLAGS "--extended-lambda -ccbin=gcc-15 -Xcompiler=-Wno-strict-aliasing -diag-suppress 177")
-      #set(CMAKE_CUDA_FLAGS "-allow-unsupported-compiler -ccbin=clang++") #nvcc
+      set(CMAKE_CUDA_FLAGS "-Wno-unknown-cuda-version")
       enable_language(CUDA)
 
       file(GLOB APP_SOURCES RELATIVE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/gpu/*.cu)

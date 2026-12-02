@@ -134,7 +134,7 @@ class ssptycho : public readConfig{
         myCuFree(tmp);
         multiply(pupilpatternWave, probeWave, grating);
       }else{
-        pupilFuncSS(pupilpatternWave, row>>2, pupilSize, 3);
+        pupilFuncSS(pupilpatternWave, pupilSize, 3);
       }
       if(cancelFresnel) {
         propagate_complete.removeFresnelPhase(pupilpatternWave);

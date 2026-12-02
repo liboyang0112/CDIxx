@@ -124,7 +124,7 @@ cuFunc(randommul,(complexFormat* object, void* state, Real phase),(object, state
   object[index] = cuCmulf(tmp, object[index]);
 })
 
-cuFunc(pupilFuncSS,(complexFormat* object, Real r, Real pupilsize, int period),(object, r, pupilsize, period),{
+cuFunc(pupilFuncSS,(complexFormat* object, Real pupilsize, int period),(object, pupilsize, period),{
   cudaIdx()
   int shiftx = x - cuda_row/2;
   int shifty = y - cuda_column/2;
@@ -133,7 +133,7 @@ cuFunc(pupilFuncSS,(complexFormat* object, Real r, Real pupilsize, int period),(
   object[index].y = 0;
 })
 
-cuFunc(pupilFunc,(complexFormat* object, Real r, Real pupilsize),(object, r, pupilsize),{
+cuFunc(pupilFunc,(complexFormat* object, Real pupilsize),(object, pupilsize),{
   cudaIdx()
   int shiftx = x - cuda_row/2;
   int shifty = y - cuda_column/2;

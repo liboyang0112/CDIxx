@@ -137,19 +137,19 @@ __device__ __forceinline__ cuComplex add(cuComplex a, cuComplex b){
 // ---- Generic elementwise kernel templates ----
 template<typename O, typename X, typename F>
 __global__ void k_elem1(dim3 cuda_imgsz, O* o, const X* x, F f){
-  int i = blockIdx.x*blockDim.x + threadIdx.x;
+  unsigned int i = blockIdx.x*blockDim.x + threadIdx.x;
   if(i >= cuda_imgsz.x*cuda_imgsz.y) return;
   o[i] = f(x[i]);
 }
 template<typename O, typename X, typename Y, typename F>
 __global__ void k_elem2(dim3 cuda_imgsz, O* o, const X* x, const Y* y, F f){
-  int i = blockIdx.x*blockDim.x + threadIdx.x;
+  unsigned int i = blockIdx.x*blockDim.x + threadIdx.x;
   if(i >= cuda_imgsz.x*cuda_imgsz.y) return;
   o[i] = f(x[i], y[i]);
 }
 template<typename O, typename X, typename Y, typename Z, typename F>
 __global__ void k_elem3(dim3 cuda_imgsz, O* o, const X* x, const Y* y, const Z* z, F f){
-  int i = blockIdx.x*blockDim.x + threadIdx.x;
+  unsigned int i = blockIdx.x*blockDim.x + threadIdx.x;
   if(i >= cuda_imgsz.x*cuda_imgsz.y) return;
   o[i] = f(x[i], y[i], z[i]);
 }
@@ -585,7 +585,8 @@ void multiplyConj(complexFormat* store, complexFormat* src, complexFormat target
 }
 
 cuFunc(applyTransmission,(complexFormat* out,Real* sum_d,Real* sum_b,double* lambdas, Real lambda_ref),(out,sum_d,sum_b,lambdas, lambda_ref),{
-  cudaIdx()
+  cuda1Idx()
+  int x = index/cuda_column;
   Real k=2*M_PI/(lambdas[x]*lambda_ref);
   out[index]=make_polar(expf(-k*sum_b[index]), -k*sum_d[index]);
 })

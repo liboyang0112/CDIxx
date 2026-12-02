@@ -58,8 +58,8 @@
 #define EL2(o, x, y, ...) k_elem2<<<_g2d(),dim3(256)>>>(cuda_imgsz, o, x, y, __VA_ARGS__)
 #define EL3(o, x, y, z, ...) k_elem3<<<_g2d(),dim3(256)>>>(cuda_imgsz, o, x, y, z, __VA_ARGS__)
 // Expression-only lambdas — input type determines macro, return type is deduced
-#define E1r(o, inp, ...)       EL1(o, inp, [=]__device__(Real x){ return (__VA_ARGS__); })
-#define E1c(o, inp, ...)       EL1(o, inp, [=]__device__(cuComplex x){ return (__VA_ARGS__); })
+#define E1r(o, inp, ...)       EL1(o, inp, [=]__device__(Real x){ (void)x; return (__VA_ARGS__); })
+#define E1c(o, inp, ...)       EL1(o, inp, [=]__device__(cuComplex x){ (void)x; return (__VA_ARGS__); })
 #define E2r(o, inp, inp2, ...) EL2(o, inp, inp2, [=]__device__(Real x, Real y){ return (__VA_ARGS__); })
 #define E2c(o, inp, inp2, ...) EL2(o, inp, inp2, [=]__device__(cuComplex x, cuComplex y){ return (__VA_ARGS__); })
 

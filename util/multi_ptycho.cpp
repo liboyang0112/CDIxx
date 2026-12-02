@@ -408,7 +408,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       }
       resize_cuda_image(row,column);
       loop(i, nlambda){
-        pupilFunc(pupilpatternWaves[i], Real(row>>2)/lambdas[i], pupilSize/lambdas[i]);
+        pupilFunc(pupilpatternWaves[i], pupilSize/lambdas[i]);
         propagate_pupil.pixelsize = resolution*lambdas[i];
         propagate_pupil.lambda = lambdas[i]*lambda;
         propagate_pupil.angularSpectrumPropagate(pupilpatternWaves[i], pupilpatternWaves[i]);
@@ -569,7 +569,6 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       Real tkprobe = 0.5+sqrt(1.25);
       Real tkp1probe;
       Real residual = 0;
-      Real cross_wavelength_reg_strength = 0.;
       bool momentum_probe = 1;
       loop(iter, nIter){
         Real dozernike = iter < zernikeIter && iter%1==0;
