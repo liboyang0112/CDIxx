@@ -171,7 +171,7 @@ if(USE_HIP)
     else()
       # Auto-detect GPU architecture (clang doesn't support "native")
       execute_process(
-        COMMAND nvidia-smi --query-gpu=compute_cap --format=csv,noheader
+        COMMAND nvidia-smi -i 0 --query-gpu=compute_cap --format=csv,noheader
         OUTPUT_VARIABLE _gpu_cc
         OUTPUT_STRIP_TRAILING_WHITESPACE
       )
