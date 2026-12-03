@@ -266,6 +266,115 @@ uint16_t* readRawPNG(const char* name, int *row, int *col){
   return ret;
 }
 
+void* readrawpng(const char* fname, struct imageFile* fdata){
+  struct pngdata* pngfile = (struct pngdata*)readpng(fname, fdata);
+  png_structp png_ptr = pngfile->png_ptr;
+  png_infop info_ptr = pngfile->info_ptr;
+  fdata->type = (fdata->typesize == 16) ? INT_16 : INT_8;
+  size_t rowbytes = png_get_rowbytes(png_ptr, info_ptr);
+  unsigned int nrows = png_get_image_height(png_ptr, info_ptr);
+  void* buf = malloc(rowbytes * nrows);
+  png_bytep* rp = (png_bytep*)malloc(sizeof(png_bytep) * nrows);
+  for(unsigned int i = 0; i < nrows; i++) rp[i] = (png_bytep)((char*)buf + i * rowbytes);
+  png_read_image(png_ptr, rp);
+  free(rp);
+  png_destroy_info_struct(png_ptr, &info_ptr);
+  png_destroy_read_struct(&png_ptr, NULL, NULL);
+  free(pngfile);
+  return buf;
+}
+
+void* readrawtiff(const char* fname, struct imageFile* fdata){
+  TIFFSetWarningHandler(NULL);
+  TIFF* tif = TIFFOpen(fname, "r");
+  if(!tif){
+    fprintf(stderr, "ERROR: %s not found!\n", fname);
+    abort();
+  }
+  uint16_t sampleformat = 0, typesize = 0, nchann = 0;
+  if(!TIFFGetField(tif, TIFFTAG_SAMPLEFORMAT, &sampleformat)) sampleformat = 0;
+  if(sampleformat > 1){  // only integer samples supported
+    fprintf(stderr, "ERROR: %s is not an integer TIFF (sampleformat=%d); use .bin for float/complex\n", fname, sampleformat);
+    abort();
+  }
+  if(!TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &typesize)){
+    fprintf(stderr, "ERROR: get typesize failed with tiff file %s!\n", fname);
+    abort();
+  }
+  if(!TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &nchann)){
+    fprintf(stderr, "ERROR: get nchann failed with tiff file %s!\n", fname);
+    abort();
+  }
+  uint32_t w = 0, h = 0;
+  TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &w);
+  TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &h);
+  fdata->rows = (int)w;
+  fdata->cols = (int)h;
+  fdata->nchann = (int)nchann;
+  fdata->typesize = (int)typesize;
+  fdata->type = (typesize == 16) ? INT_16 : INT_8;
+  tsize_t scanline = TIFFScanlineSize(tif);
+  void* buf = malloc((size_t)scanline * h);
+  tdata_t row = _TIFFmalloc(scanline);
+  for(uint32_t i = 0; i < h; i++){
+    TIFFReadScanline(tif, row, i, 0);
+    memcpy((char*)buf + (size_t)i * scanline, row, scanline);
+  }
+  _TIFFfree(row);
+  TIFFClose(tif);
+  return buf;
+}
+
+void* readrawbin(const char* fname, struct imageFile* fdata){
+  FILE* fin = fopen(fname, "rb");
+  if(!fin){
+    fprintf(stderr, "ERROR: %s not found!\n", fname);
+    abort();
+  }
+  if(!fread(fdata, sizeof(struct imageFile), 1, fin)){
+    fprintf(stderr, "Warning: %s is empty!\n", fname);
+    fclose(fin);
+    return 0;
+  }
+  if(fdata->type != REALIDX && fdata->type != COMPLEXIDX){
+    fprintf(stderr, "ERROR: %s bin type %d not recognized (only float/complex allowed)\n", fname, (int)fdata->type);
+    fclose(fin);
+    abort();
+  }
+  fdata->nchann = 1;
+  fdata->typesize = typeSizes[(int)fdata->type];
+  size_t datasz = (size_t)fdata->rows * fdata->cols * typeSizes[(int)fdata->type];
+  void* buf = malloc(datasz);
+  if(!fread(buf, datasz, 1, fin)){
+    fprintf(stderr, "Warning: %s image data is empty!\n", fname);
+    free(buf);
+    fclose(fin);
+    return 0;
+  }
+  fclose(fin);
+  return buf;
+}
+
+void* readRawImage(const char* name, struct imageFile** fdata){
+  *fdata = (struct imageFile*)malloc(sizeof(struct imageFile));
+  const char* fext = strrchr(name, '.');
+  if(!fext) fext = "";
+  void* buf = 0;
+  if(!strcmp(fext, ".bin")){
+    buf = readrawbin(name, *fdata);
+  }else if(!strcmp(fext, ".tiff") || !strcmp(fext, ".tif")){
+    buf = readrawtiff(name, *fdata);
+  }else if(!strcmp(fext, ".png")){
+    buf = readrawpng(name, *fdata);
+  }else{
+    fprintf(stderr, "ERROR: file extension %s not known\n", fext);
+    free(*fdata);
+    *fdata = 0;
+    abort();
+  }
+  return buf;
+}
+
 void writeComplexImage(const char* name, void* data, int row, int column){
   FILE* fout = fopen(name, "w");
   struct imageFile fdata;

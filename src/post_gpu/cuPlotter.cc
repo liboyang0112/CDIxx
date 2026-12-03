@@ -16,49 +16,7 @@ extern "C" {
 // CUDA interop (C++ linkage, from vkImport.cu)
 int importVulkanFd(int fd, size_t size, void** dPtr);
 void rgbToRGBA(const uint8_t* rgb, uint8_t* rgba);
-const float TurboData[3][8][3] = {  //color, sector, fit parameterx : a+b*x+c*x*x
-  {
-    {48.628736, 1.26493952, 0.0179480064},
-    {12.9012, 3.17599, -0.0432176},
-    {550.736, -13.3905, 0.0850816},
-    {-377.035, 4.95565, -0.00546875},
-    {-461.663, 6.91765, -0.0158418},
-    {-904.194, 12.7805, -0.0352175},
-    {-397.815, 7.43316, -0.0210902},
-    {-513.745, 8.50106, -0.0235486}
-  },{
-     {18.3699, 2.98435, -0.00590619},
-     {25.5339, 2.60115, -0.000838337},
-     {-65.9885, 5.48243, -0.023616},
-     {-90.9164, 5.82642, -0.024485},
-     {-47.1592, 5.39126, -0.0237502},
-     {-65.915, 5.26759, -0.0222375},
-     {1648.81, -12.6094, 0.0243797},
-     {1160.21, -8.10854, 0.014018}
-  },{
-     {59.4351, 7.57781, -0.0720408},
-     {29.4288, 9.18296, -0.0932682},
-     {391.685, -2.3166, -0.0016649},
-     {770.071, -8.98098, 0.0266769},
-     {606.475, -7.75046, 0.0270971},
-     {-638.138, 8.68843, -0.0270811},
-     {1017.44, -8.76258, 0.0189386},
-     {625.18, -5.14916, 0.0106199}
-  }
-};
 cuPlotter plt;
-void getTurboColor(Real x, int bit_depth, char* store){
-  //convert to 8 bit;
-  x = x / (1<<(bit_depth-8));
-  if(x > 255) x = 255;
-  int sec = x/32; // deside sector;
-  for(int i = 0 ; i < 3; i++){
-    int val = TurboData[i][sec][0] + TurboData[i][sec][1]*x + TurboData[i][sec][2]*x*x;
-    if(val < 0) val = 0;
-    if(val > 255) val = 255;
-    store[i] = val;
-  }
-}
 
 int cuPlotter::initVideo(const char* filename, int fps, bool preview, bool online){
   int handle = nvid;
@@ -91,6 +49,13 @@ void cuPlotter::saveVideo(int handle){
   if(vid_thread) {
     pthread_join(vid_thread, nullptr);
     vid_thread = 0;
+  }
+  // Wait for in-flight encode to complete, then stop thread
+  if (enc_thread) {
+    pthread_mutex_lock(&enc_mutex);
+    while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
+    pthread_mutex_unlock(&enc_mutex);
+    stopEncThread();
   }
   ::saveVideo(videoWriterVec[handle]);
   if(isOnline[handle] && videoPreview[handle]) {
@@ -171,22 +136,51 @@ void* cuPlotter::processComplexData(complexFormat* cudaData, const mode m, bool 
   myMemcpyD2H(cv_data, cuCache_data,rows*cols*sizeof(pixeltype));
   return cv_data;
 };
-void* cuPlotter::processComplexColor(complexFormat* cudaData, bool isFrequency, Real decay, bool islog, bool isFlip, bool phaseOnly){
-  if(vid_thread) {
-    pthread_join(vid_thread, nullptr);
-    vid_thread = 0;
-  }
-  if(!cuCache_data) {
-    myCuMalloc(col_rgb, cuCache_data, rows*cols);
-  }
-  process_rgb(cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, phaseOnly);
-  myMemcpyD2H(cv_cache, cuCache_data,rows*cols*sizeof(col_rgb));
-  return cv_cache;
-};
 void* flushVideo_thread(void* args){
   cuPlotter* _plt = (cuPlotter*)args;
   flushVideo(_plt->videoWriterVec[_plt->writeVideo], _plt->cv_cache);
   return nullptr;
+}
+void* encThreadFunc(void* args) {
+  cuPlotter* self = (cuPlotter*)args;
+  while (1) {
+    pthread_mutex_lock(&self->enc_mutex);
+    while (self->enc_state == 0)
+      pthread_cond_wait(&self->enc_cond, &self->enc_mutex);
+    if (self->enc_state == -1) {  // shutdown
+      pthread_mutex_unlock(&self->enc_mutex);
+      return nullptr;
+    }
+    int h = self->enc_handle;
+    int online = self->enc_online;
+    pthread_mutex_unlock(&self->enc_mutex);
+
+    flushVideo(self->videoWriterVec[h], self->enc_buf);
+    if (online && self->videoPreview[h]) {
+      int nalSize;
+      const uint8_t* nal = videoGetNal(self->videoWriterVec[h], &nalSize);
+      if (nal) updateStream(self->videoPreview[h], nal, nalSize);
+    }
+    videoWriteNal(self->videoWriterVec[h]);
+
+    pthread_mutex_lock(&self->enc_mutex);
+    self->enc_state = 0;
+    pthread_cond_signal(&self->done_cond);
+    pthread_mutex_unlock(&self->enc_mutex);
+  }
+}
+void cuPlotter::startEncThread() {
+  if (enc_thread) return;
+  pthread_create(&enc_thread, nullptr, encThreadFunc, this);
+}
+void cuPlotter::stopEncThread() {
+  if (!enc_thread) return;
+  pthread_mutex_lock(&enc_mutex);
+  enc_state = -1;
+  pthread_cond_signal(&enc_cond);
+  pthread_mutex_unlock(&enc_mutex);
+  pthread_join(enc_thread, nullptr);
+  enc_thread = 0;
 }
 void cuPlotter::plotComplexColor(complexFormat* cudaData, bool isFrequency, Real decay, const char* label,bool islog, bool isFlip, bool phaseOnly){
   if(vid_thread) {
@@ -199,36 +193,26 @@ void cuPlotter::plotComplexColor(complexFormat* cudaData, bool isFrequency, Real
   if(!cuCache_data) myCuMalloc(col_rgb, cuCache_data, rows*cols);
   process_rgb(cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, phaseOnly);
 
-  // Preview + file: Vulkan window + NVENC encode to MP4
-  if(toVideo >= 0 && videoPreview[toVideo] && !isOnline[toVideo]) {
-    if (!preview_dPtr) {
-      int fd = previewGetFd(videoPreview[toVideo]);
-      size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
-      importVulkanFd(fd, sz, &preview_dPtr);
+  // Video output: async encode + write
+  if(toVideo >= 0) {
+    if(videoPreview[toVideo] && !isOnline[toVideo]) {
+      if (!preview_dPtr) {
+        int fd = previewGetFd(videoPreview[toVideo]);
+        size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
+        importVulkanFd(fd, sz, &preview_dPtr);
+      }
+        rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
+        updatePreview(videoPreview[toVideo], preview_dPtr);
     }
-    if (preview_dPtr) {
-      rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
-      updatePreview(videoPreview[toVideo], preview_dPtr);
-    }
-    flushVideo(videoWriterVec[toVideo], cuCache_data);
-    videoWriteNal(videoWriterVec[toVideo]);
-    return;
-  }
-
-  // NVENC encode → stream first → file
-  if(toVideo >= 0 && videoPreview[toVideo] && isOnline[toVideo]) {
-    flushVideo(videoWriterVec[toVideo], cuCache_data);
-    int nalSize;
-    const uint8_t* nal = videoGetNal(videoWriterVec[toVideo], &nalSize);
-    if(nal) {
-      updateStream(videoPreview[toVideo], nal, nalSize);
-      videoWriteNal(videoWriterVec[toVideo]);
-    }
-    return;
-  }
-  if(toVideo >= 0 && !isOnline[toVideo]) {
-    flushVideo(videoWriterVec[toVideo], cuCache_data);
-    videoWriteNal(videoWriterVec[toVideo]);
+    startEncThread();
+    pthread_mutex_lock(&enc_mutex);
+    while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
+    enc_buf = cuCache_data;
+    enc_handle = toVideo;
+    enc_online = (isOnline[toVideo] && videoPreview[toVideo]) ? 1 : 0;
+    enc_state = 1;
+    pthread_cond_signal(&enc_cond);
+    pthread_mutex_unlock(&enc_mutex);
     return;
   }
 
@@ -294,25 +278,6 @@ void cuPlotter::saveFloat(Real* cudaData, const char* label){
   fmt::println("written to file {}", fname.c_str());
   writeFloatImage(fname.c_str(), cv_float_data, rows, cols);
 }
-void cuPlotter::videoFrame(Real* cudaData){
-  (void)cudaData;
-}
-void* cuPlotter::cvtTurbo(void* icache){
-  char* cache = (char*)(icache?icache:cv_cache);
-  for(int i = 0 ; i < rows*cols; i++){
-    getTurboColor(((pixeltype*)cv_data)[i], CCDBits, cache);
-    cache+=3;
-  }
-  return cv_cache;
-}
-void* cuPlotter::cvt8bit(void* icache){
-  char* cache = (char*)(icache?icache:cv_cache);
-  for(int i = 0 ; i < rows*cols; i++){
-    *cache = *(cache+1) = *(cache+2) = ((pixeltype*)cv_data)[i] >> (CCDBits-8);
-    cache+=3;
-  }
-  return cv_cache;
-}
 void cuPlotter::plot(const char* label, bool iscolor, const char* caption){
   std::string fname = label;
   if(fname.find(".")==std::string::npos) fname += iscolor ? ".jpg" : ".png";
@@ -322,27 +287,24 @@ void cuPlotter::plot(const char* label, bool iscolor, const char* caption){
       vid_thread = 0;
     }
     bool isJPG = std::string(fname).find(".jpg")!=std::string::npos;
-    if((isJPG || toVideo>=0) && cuCache_data) {
-      int n = rows*cols;
-      if(!cuRGB_data) myCuMalloc(uint8_t, cuRGB_data, 3*n);
-      initTurboLUT();
-      applyColorMapGPU((pixeltype*)cuCache_data, (uint8_t*)cuRGB_data);
-      if(caption || toVideo>=0) myMemcpyD2H(cv_cache, cuRGB_data, 3*n);
-    } else {
-      cvtTurbo();
-    }
+    int n = rows*cols;
+    if(!cuRGB_data) myCuMalloc(uint8_t, cuRGB_data, 3*n);
+    initTurboLUT();
+    applyColorMapGPU((pixeltype*)cuCache_data, (uint8_t*)cuRGB_data);
+    if(!isJPG || caption || toVideo>=0) myMemcpyD2H(cv_cache, cuRGB_data, 3*n);
     char color[3] = {-1,0,0};
     if(caption) putText(caption, 0, rows-1, rows, cols, cv_cache, 1, color);
     if(toVideo>=0) {
       void* rgb = cuRGB_data ? cuRGB_data : cuCache_data;
-      flushVideo(videoWriterVec[toVideo], rgb);
-      int nalSize;
-      const uint8_t* nal = videoGetNal(videoWriterVec[toVideo], &nalSize);
-      if(nal) {
-        if(isOnline[toVideo] && videoPreview[toVideo])
-          updateStream(videoPreview[toVideo], nal, nalSize);
-        videoWriteNal(videoWriterVec[toVideo]);
-      }
+      startEncThread();
+      pthread_mutex_lock(&enc_mutex);
+      while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
+      enc_buf = rgb;
+      enc_handle = toVideo;
+      enc_online = (isOnline[toVideo] && videoPreview[toVideo]) ? 1 : 0;
+      enc_state = 1;
+      pthread_cond_signal(&enc_cond);
+      pthread_mutex_unlock(&enc_mutex);
       return;
     }
     else if(std::string(fname).find(".png")!=std::string::npos)
@@ -357,9 +319,13 @@ void cuPlotter::plot(const char* label, bool iscolor, const char* caption){
   fmt::println("written to file {}", prefix + fname);
 }
 cuPlotter::~cuPlotter(){
+  stopEncThread();
   if (prefix) {
     free(const_cast<char*>(prefix));
   }
   freeMem();
+  pthread_mutex_destroy(&enc_mutex);
+  pthread_cond_destroy(&enc_cond);
+  pthread_cond_destroy(&done_cond);
 }
 

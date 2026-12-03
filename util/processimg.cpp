@@ -12,16 +12,10 @@ int main(int argc, char** argv )
 {
   int nmerge = atoi(argv[3]);
   int row, col, row1, col1;
-  Real* bkg = readImage(argv[1], row, col);
+  Real* d_bkg = readImage(argv[1], row, col);
   size_t sz = row*col*sizeof(Real);
-  myCuDMalloc(Real,d_bkg,sz);
-  myMemcpyH2D(d_bkg, bkg, sz);
-  myFree(bkg);
-  Real* sig = readImage(argv[2], row1, col1);
+  Real* d_sig = readImage(argv[2], row1, col1);
   sz = row1*col1*sizeof(Real);
-  myCuDMalloc(Real, d_sig, sz);
-  myMemcpyH2D(d_sig, sig, sz);
-  myFree(sig);
   init_cuda_image(rcolor, 1);
   if(row!=row1){
     if(row > row1){

@@ -15,10 +15,7 @@ int main(int argc, char** argv )
   init_cuda_image();  //always needed
   int row, col;
   Real factor = 1.02;
-  Real* img = readImage(argv[1], row, col);  //read the image to memory
-  myCuDMalloc(Real, d_intensity, row*col); //allocate GPU memory
-  myMemcpyH2D(d_intensity, img, row*col*sizeof(Real)); //copy the image from memory to GPU memory
-  myFree(img); //the image on memory is not needed later, therefore we recycled it here.
+  Real* d_intensity = readImage(argv[1], row, col);  //read the image to GPU memory
   myCuDMalloc(complexFormat, d_amp, row*col); //allocate the memory on GPU for complex amplitude, oversampled by oversamplingxoversampling
 
   init_cuda_image();

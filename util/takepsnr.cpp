@@ -103,12 +103,9 @@ complexFormat* readFromPng(const char* fname, int &row, int &col){
   Real* img = readImage(fname, row, col);
   resize_cuda_image(row, col);
   size_t sz = row*col;
-  myCuDMalloc(Real,d_img,sz);
-  myMemcpyH2D(d_img, img, sz*sizeof(Real));
-  myFree(img);
   myCuDMalloc(complexFormat, d_wfr, sz);
-  extendToComplex(d_img, d_wfr);
-  myCuFree(d_img);
+  extendToComplex(img, d_wfr);
+  myCuFree(img);
   init_fft(row, col);
   myFFT(d_wfr, d_wfr);
   applyNorm(d_wfr, 1./sqrt(sz));

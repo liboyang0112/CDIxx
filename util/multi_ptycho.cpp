@@ -288,21 +288,15 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           plt.plotComplexColor(objectWave_t + i*row_O*column_O, 0, 1, ("inputObject" + to_string(i)).c_str());
           //plt.plotPhase(objectWave_t, PHASERAD, 0, 1, "inputPhase");
           );
-      myCuDMalloc(Real, d_intensity, row*column); //use the memory allocated;
-      myMemcpyH2D(d_intensity, pupil_intensity, sz);
-      myFree(pupil_intensity);
       Real* d_phase = 0;
       if(doPhaseModulationPupil){
-        myCuMalloc(Real, d_phase, row*column);
         int tmp;
-        Real* pupil_phase = readImage(pupil.Phase, tmp,tmp);
-        myMemcpyH2D(d_phase, pupil_phase, sz);
-        myFree(pupil_phase);
+        d_phase = readImage(pupil.Phase, tmp,tmp);
       }
       myCuMalloc(complexFormat, pupilpatternWave_t, row*column*nlambda);
       resize_cuda_image(row,column);
-      createWaveFront(d_intensity, d_phase, pupilpatternWave_t, 1);
-      myCuFree(d_intensity);
+      createWaveFront(pupil_intensity, d_phase, pupilpatternWave_t, 1);
+      myCuFree(pupil_intensity);
       if(d_phase) myCuFree(d_phase);
       plt.init(row,column, outputDir);
       plt.plotComplexColor(pupilpatternWave_t, 0, 1, "pupilWave", 0);
@@ -874,7 +868,6 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         }
       }
     void readPattern(){
-      Real* pattern = readImage((outputDir + string(common.Pattern)+"0.bin").c_str(), row, column);
       jump = 22;
       broadBand_constRatio::init_flatspectrum(row, column, 2, true);
       plt.init(row,column, outputDir);
@@ -889,10 +882,9 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         beamstop = createBeamStop(row,column,beamStopSize);
       }
       for(int i = 0; i < nscan; i++){
-        if(i!=0) pattern = readImage((string(outputDir) + common.Pattern+to_string(i)+".bin").c_str(), row, column);
-        if(!patterns[i]) myCuMalloc(Real, patterns[i], row*column);
-        myMemcpyH2D(patterns[i], pattern, sz);
-        myFree(pattern);
+        string fn = (outputDir + string(common.Pattern) + to_string(i) + ".bin");
+        if(!patterns[i]) patterns[i] = readImage(fn.c_str(), row, column);
+        else readImage(fn.c_str(), row, column, patterns[i]);
         cudaConvertFO(patterns[i]);
         applyNorm(patterns[i], 1./exposure);
         if(i % 10 == 0)

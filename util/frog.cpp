@@ -280,7 +280,8 @@ int main()
       myMemcpyH2D(d_cE, ccE, sizeof(complexFormat)*nspect);
     }
     if(1){
-      myMemcpyH2D(d_traceLambda, traceExp, nspect*nfulldelay*sizeof(Real));
+      myCuFree(d_traceLambda);
+      d_traceLambda = traceExp;  // use the readImage buffer directly (no D2D)
       resize_cuda_image(nfulldelay,nspect);
       plt.init(nfulldelay, nspect);
       plt.plotFloat(d_traceLambda, MOD, 0, 1, "inputimg.png", 1, 0, 1);
@@ -294,8 +295,9 @@ int main()
       plt.init(ndelay, nspect);
       plt.saveFloat(d_traceIntensity,"myfrogfreq");
     }else{
-      myMemcpyH2D(d_traceIntensity, traceExp, nspect*nfulldelay*sizeof(Real));
-      //myMemcpyH2D(d_fulltraceIntensity, traceExp, nspect*nfulldelay*sizeof(Real));
+      myCuFree(d_traceIntensity);
+      d_traceIntensity = traceExp;  // use the readImage buffer directly (no D2D)
+      //myCuFree(d_fulltraceIntensity); d_fulltraceIntensity = traceExp;
       resize_cuda_image(ndelay,nspect);
       plt.init(ndelay,nspect);
       //computeDownsampledTrace(nfulldelay, ndelay, nspect, nspectm, d_delays, d_fulltraceIntensity, d_traceIntensity, noiseLevel);

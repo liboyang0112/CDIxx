@@ -63,14 +63,12 @@ int main(){
   complexFormat* wave = 0;
   for (int i = 0; i < nlambda; i++) {
     int imgrow,imgcol;
-    Real* intensity = readImage(("slice/out_" + std::to_string(i) + ".png").c_str(), imgrow, imgcol);
-    Real* phase = readImage(("slice/out_" + std::to_string(i+nlambda) + ".png").c_str(), imgrow, imgcol);
-    if(!imgcache) myCuMalloc(Real, imgcache, imgrow*imgcol);
-    if(!imgcache1) myCuMalloc(Real, imgcache1, imgrow*imgcol);
-    myMemcpyH2D(imgcache, intensity, imgrow*imgcol*sizeof(Real));
-    myMemcpyH2D(imgcache1, phase, imgrow*imgcol*sizeof(Real));
-    myFree(intensity);
-    myFree(phase);
+    std::string fni = ("slice/out_" + std::to_string(i) + ".png");
+    std::string fnp = ("slice/out_" + std::to_string(i+nlambda) + ".png");
+    if(!imgcache) imgcache = readImage(fni.c_str(), imgrow, imgcol);
+    else readImage(fni.c_str(), imgrow, imgcol, imgcache);
+    if(!imgcache1) imgcache1 = readImage(fnp.c_str(), imgrow, imgcol);
+    else readImage(fnp.c_str(), imgrow, imgcol, imgcache1);
     resize_cuda_image(imgrow, imgcol);
     if(!wave) myCuMalloc(complexFormat, wave, imgrow*imgcol);
     createWaveFront(imgcache, imgcache1, wave, 1);

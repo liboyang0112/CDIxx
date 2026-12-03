@@ -9,6 +9,48 @@
 #include <fstream>
 #include <gsl/gsl_spline.h>
 #include "misc.hpp"
+
+// Read an image into a GPU Real buffer.
+// readRawImage decodes the file (png/tiff/bin) into a raw CPU buffer and owns a
+// single imageFile. We copy the raw bytes to the GPU and convert to Real there
+// (scaling ints to [0,1], gray-ing RGB). If `buffer` is non-null the result is
+// written directly into it (no extra copy); otherwise a new GPU buffer is
+// allocated. Either way the destination buffer is returned.
+Real* readImage(const char* name, int &row, int &col, void* buffer){
+  printf("Reading image: %s\n", name);
+  struct imageFile* f = 0;
+  void* raw = readRawImage(name, &f);
+  if(!raw){
+    row = 0;
+    col = 0;
+    free(f);
+    return 0;
+  }
+  row = f->rows;
+  col = f->cols;
+  int nchann = f->nchann;
+  int type = f->type;
+  int n = row * col;
+  size_t rawBytes = (size_t)n * nchann * typeSizes[type];
+
+  void* d_out = buffer;
+  if(!d_out){
+    if(type == FLOAT || type == FLOAT2) d_out = memMngr.borrowCache(rawBytes);
+    else d_out = memMngr.borrowCache((size_t)n * sizeof(Real));
+  }
+  if(type == FLOAT || type == FLOAT2){  // .bin is already Real/complexFormat
+    myMemcpyH2D(d_out, raw, rawBytes);
+  }else{
+    char* d_raw = 0;
+    myCuMalloc(char, d_raw, rawBytes);
+    myMemcpyH2D(d_raw, raw, rawBytes);
+    gpuConvertRawInt(d_raw, (Real*)d_out, n, nchann, type);
+    myCuFree(d_raw);
+  }
+  free(raw);     // free the raw CPU buffer
+  free(f);       // free the imageFile (allocated in readRawImage)
+  return (Real*)d_out;
+}
 complexFormat findMiddle(complexFormat* d_in, int num){
   if(num==0) num = memMngr.getSize(d_in)/sizeof(complexFormat);
   myCuDMalloc(Real, out, 3);
@@ -45,38 +87,28 @@ complexFormat findMiddle(Real* d_in, int num){
 void readComplexWaveFront(const char* intensityFile, const char* phaseFile, Real* &d_intensity, Real* &d_phase, int &objrow, int &objcol){
   size_t sz = 0;
   if(intensityFile) {
-    Real* intensity = readImage(intensityFile, objrow, objcol);
+    d_intensity = readImage(intensityFile, objrow, objcol, d_intensity);  // fill or allocate
     sz = objrow*objcol*sizeof(Real);
-    if(!d_intensity) myCuMalloc(Real, d_intensity, objrow*objcol); //use the memory allocated;
-    myMemcpyH2D(d_intensity, intensity, sz);
-    myFree(intensity);
   }
   if(phaseFile) {
     int tmprow,tmpcol;
     Real* phase = readImage(phaseFile, tmprow,tmpcol);
     if(!intensityFile) {
-      sz = tmprow*tmpcol*sizeof(Real);
       objrow = tmprow;
       objcol = tmpcol;
+      sz = tmprow*tmpcol*sizeof(Real);
     }
-    if(!d_phase) myCuMalloc(Real, d_phase, objrow*objcol);
     size_t tmpsz = tmprow*tmpcol*sizeof(Real);
-    if(tmpsz!=sz){
-      myCuDMalloc(Real, d_phasetmp, tmprow*tmpcol);
-      myMemcpyH2D(d_phasetmp,phase,tmpsz);
+    if(tmprow==objrow && tmpcol==objcol){
+      if(d_phase) myCuFree(d_phase);
+      d_phase = phase;  // use the fresh buffer directly (no D2D)
+    }else{
+      if(!d_phase) myCuMalloc(Real, d_phase, objrow*objcol);
       resize_cuda_image(objrow, objcol);
-      if(tmpsz > sz){
-        crop(d_phasetmp, d_phase, tmprow, tmpcol);
-      }else{
-        pad(d_phasetmp, d_phase, tmprow, tmpcol);
-      }
-      myCuFree(d_phasetmp);
+      if(tmpsz > sz) crop(phase, d_phase, tmprow, tmpcol);
+      else pad(phase, d_phase, tmprow, tmpcol);
+      myCuFree(phase);
     }
-    else {
-      myMemcpyH2D(d_phase,phase,sz);
-    }
-
-    myFree(phase);
   }
 }
 void applyGaussConv(Real* input, Real* output, Real* gaussMem, Real sigma, int size){

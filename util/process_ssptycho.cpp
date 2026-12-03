@@ -145,17 +145,10 @@ int main(int argc, char** argv) {
     fs::create_directories(fs::path(out_gratings).parent_path());
 
   init_cuda_image();
-  Real* h_bkg = readImage(bkg_file.c_str(), row, col);
-  size_t sz = (size_t)row * col * sizeof(Real);
-  myCuDMalloc(Real, d_bkg, sz);
-  myMemcpyH2D(d_bkg, h_bkg, sz);
-  myFree(h_bkg);
+  Real* d_bkg = readImage(bkg_file.c_str(), row, col);
 
   // Process pattern first — computes the alignment
-  Real* h_pattern = readImage(pattern_file.c_str(), row, col);
-  myCuDMalloc(Real, d_pattern, sz);
-  myMemcpyH2D(d_pattern, h_pattern, sz);
-  myFree(h_pattern);
+  Real* d_pattern = readImage(pattern_file.c_str(), row, col);
   process_pair(d_bkg, d_pattern, row, col,
       out_pattern.c_str(), nmerge,
       shift_y, shift_x,
@@ -163,10 +156,7 @@ int main(int argc, char** argv) {
   myCuFree(d_pattern);
 
   // Process gratings — reuses alignment from pattern
-  Real* h_gratings = readImage(gratings_file.c_str(), row, col);
-  myCuDMalloc(Real, d_gratings, sz);
-  myMemcpyH2D(d_gratings, h_gratings, sz);
-  myFree(h_gratings);
+  Real* d_gratings = readImage(gratings_file.c_str(), row, col);
   process_pair(d_bkg, d_gratings, row, col,
       out_gratings.c_str(), nmerge,
       shift_y, shift_x,

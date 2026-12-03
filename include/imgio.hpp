@@ -14,6 +14,12 @@ void* allocpngrow(void* pngfile);
 void readpngrow(void* pngfile, void* buffer);
 void* readpng(const char* fname, struct imageFile* fdata);
 uint16_t* readRawPNG(const char* name, int *row, int *col);
+// raw readers: decode the image into an unconverted buffer and fill fdata
+void* readrawpng(const char* fname, struct imageFile* fdata);
+void* readrawtiff(const char* fname, struct imageFile* fdata);
+void* readrawbin(const char* fname, struct imageFile* fdata);
+// dispatcher: picks the reader by extension, owns the single imageFile
+void* readRawImage(const char* name, struct imageFile** fdata);
 void writeComplexImage(const char* name, void* data, int row, int column);
 void writeFloatImage(const char* name, void* data, int row, int col);
 Real *readImage_c(const char* name, struct imageFile *fdata, void* funcptr);
@@ -33,7 +39,9 @@ struct Image3 {
     int cols;
 };
 Image3 readImage3(const char* name, void* (cmalloc)(size_t));
-Real *readImage(const char* name, int &row, int &col, void* (cmalloc)(size_t) = 0);
+// if `buffer` is non-null the image is converted into it; otherwise a new GPU
+// buffer is allocated. Returns the destination GPU buffer.
+Real *readImage(const char* name, int &row, int &col, void* buffer = 0);
 #endif
 
 #endif

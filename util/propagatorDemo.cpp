@@ -28,11 +28,8 @@ int main(int argc, char** argv )
   Real dz_over_lambda = 2*M_PI*stepsize/wavelength;
 
   int row, col;
-  complexFormat* wave = (complexFormat*)readImage(argv[1], row, col);  //read the image to memory
-  myCuDMalloc(complexFormat, d_wave, row*col); //allocate GPU memory
+  complexFormat* d_wave = (complexFormat*)readImage(argv[1], row, col);  //read the image to GPU memory
   myCuDMalloc(Real, d_mod2, row*col); //allocate GPU memory
-  myMemcpyH2D(d_wave, wave,row*col*sizeof(complexFormat));
-  myFree(wave); //the image on memory is not needed later, therefore we recycled it here.
   myCuDMalloc(complexFormat, d_propagatedwave, row*col) //allocate the memory on GPU memory for complex amplitude, oversampled by oversampling x oversampling
 
   resize_cuda_image(row, col);  //tell cuda to process the image of this size
