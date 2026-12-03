@@ -1255,6 +1255,20 @@ cuFunc(calcLpq,(complexFormat* out, complexFormat* p, complexFormat* q),(out,p,q
     //else tmp=sub(tmp,q[index+cuda_column-1]);
     out[index] = tmp;
     })
+cuFunc(diffMax1D, (complexFormat* p), (p), {
+    cuda1Idx()
+    Real mod = hypot(p[index].x, p[index].y);
+    if(mod > 1) {
+        p[index].x /= mod;
+        p[index].y /= mod;
+    }
+    })
+cuFunc(calcLpq1D, (complexFormat* out, complexFormat* p), (out, p), {
+    cudaIdx()
+    cuComplex tmp = p[index];
+    if(x >= 1) tmp = sub(tmp, p[index-cuda_column]);
+    out[index] = tmp;
+    })
 //-------FISTA.cc-------end
 //-------monoChromo.cc-------begin
 

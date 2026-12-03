@@ -136,6 +136,28 @@ void FISTA_step(complexFormat* b, complexFormat* output, Real lambda, void (appl
     myCuFree(output);
   }
 };
+void FISTA_1D_step(complexFormat* b, complexFormat* output, Real lambda, size_t sz){
+  if(sz == 0) sz = memMngr.getSize(b);
+  size_t nsz = sz/sizeof(complexFormat);
+  myCuDMalloc(complexFormat, lpq, nsz);
+  myCuDMalloc(complexFormat, pij, nsz);
+  bool replaceout = 0;
+  if(output == b) {
+    replaceout = 1;
+    myCuMalloc(complexFormat, output, nsz);
+  }
+  linearConst(output, b, 0.125/lambda, 0);
+  partialx(output, pij);
+  diffMax1D(pij);
+  calcLpq1D(lpq, pij);
+  add(output, b, lpq, -lambda);
+  myCuFree(pij);
+  myCuFree(lpq);
+  if(replaceout){
+    myMemcpyD2D(b, output, sz);
+    myCuFree(output);
+  }
+};
 void L2_step(complexFormat* b, complexFormat* output, Real lambda, void (applyC)(complexFormat*, complexFormat*), size_t sz){
   if(sz==0) sz = memMngr.getSize(b);
   size_t nsz = sz/sizeof(complexFormat);
