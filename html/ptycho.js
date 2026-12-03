@@ -260,6 +260,7 @@ document.getElementById("runPtychoBtn")?.addEventListener('click', async () => {
     }
 
     // === START MODE ===
+    await saveConfig('ptycho.cfg', 'ptychoConfig');
     window.reconstructionState.isRunning = true;
     window.reconstructionState.outputName = outputName;
 

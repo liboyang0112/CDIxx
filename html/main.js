@@ -1,7 +1,8 @@
 // ==================== Configuration ====================
 const url_cmd = "runcommand.php";
-const repo = 'images/';
 const _pageName = window.location.pathname.split('/').pop().replace('.html', '');
+const _repoMap = { 'index': 'images/CDI/', 'ssptycho': 'images/ssptycho/', 'ptycho': 'images/ptycho/', 'multi_ptycho': 'images/multi_ptycho/' };
+const repo = _repoMap[_pageName] || 'images/CDI/';
 const _cookieMap = { 'index': 'cdiworkpath', 'ssptycho': 'ssptychoworkpath', 'ptycho': 'ptychoworkpath', 'multi_ptycho': 'multiptychoworkpath' };
 const cookieName = _cookieMap[_pageName] || 'cdiworkpath';
 
@@ -153,6 +154,21 @@ function saveTextToWorkingDir(buttonID, filename, contentId, basePath = repo) {
             showNotification('Error saving file: ' + error, 'error');
         }
     });
+}
+
+async function saveConfig(filename, contentId) {
+    const content = document.getElementById(contentId)?.value;
+    if (content === undefined) return;
+    const path = repo + (document.getElementById('path')?.value || workpath) + "/";
+    try {
+        await fetch("writefile.php/" + path + filename, {
+            method: 'POST',
+            body: content
+        });
+        console.log('Auto-saved ' + filename);
+    } catch (e) {
+        console.warn('Failed to auto-save ' + filename + ':', e);
+    }
 }
 
 // ==================== Path Management ====================

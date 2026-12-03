@@ -333,6 +333,7 @@ document.getElementById("runSSPtychoBtn")?.addEventListener('click', async () =>
     }
 
     // === START MODE ===
+    await saveConfig('ssptycho.cfg', 'ssptychoConfig');
     window.reconstructionState.isRunning = true;
     window.reconstructionState.outputName = outputName;
 

@@ -185,6 +185,8 @@ document.getElementById("compute_prtf")?.addEventListener('click', async () => {
 document.getElementById("monochrome_btn")?.addEventListener('click', async () => {
     const path = repo + workpath + "/";
 
+    await saveConfig('pulse.cfg', 'monoconfig');
+
     try {
         setLoading('monochrome_btn');
         const response = await fetch(url_cmd, { method: 'POST', body: `./runPulseGen.sh ${path}` });
@@ -231,6 +233,7 @@ document.getElementById("cdi_btn")?.addEventListener('click', async () => {
     }
 
     // === START MODE ===
+    await saveConfig('cdi.cfg', 'cdiconfig');
     window.cdiIsRunning = true;
     btn.innerHTML = '<i class="layui-icon layui-icon-close"></i> Terminate CDI';
     btn.className = 'layui-btn layui-btn-warm';

@@ -179,6 +179,7 @@ if(USE_HIP)
       message(STATUS "Auto-detected CUDA architecture: sm_${CMAKE_CUDA_ARCHITECTURES}")
       set(CUDA_TOOLKIT_ROOT_DIR "/usr/local/cuda") # Update this path if necessary
       include_directories(${CUDA_TOOLKIT_ROOT_DIR}/include)
+      include_directories(${CUDA_TOOLKIT_ROOT_DIR}/include/cccl)
       link_directories(${CUDA_TOOLKIT_ROOT_DIR}/lib64)
       #set(CMAKE_CUDA_FLAGS "-Wno-unknown-cuda-version") #clang
       set(CMAKE_CUDA_FLAGS "-Wno-unknown-cuda-version")
