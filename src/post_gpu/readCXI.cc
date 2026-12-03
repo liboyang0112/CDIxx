@@ -74,7 +74,7 @@ Real* readCXI (const char* filename, int n, Real **mask)
       assignVal(*mask, d_mask);
       applyNorm(*mask, 1./128);
       invert(*mask);
-      plt.plotFloat(*mask, MOD, 0, 1., "mask", 0, 0, 0);
+      plt.plotData(*mask, MOD, 0, 1., "mask", 0, 0, 0, 0);
       myCuFree(d_mask);
     }
 
@@ -82,7 +82,7 @@ Real* readCXI (const char* filename, int n, Real **mask)
         H5P_DEFAULT, image);
     myCuDMalloc(complexFormat, d_cimage, N);
     myMemcpyH2D(d_cimage, image, N*sizeof(complexFormat));
-    plt.plotComplexColor(d_cimage, 0, 1, "input");
+    plt.plotData(d_cimage, HSV, 0, 1, "input", 0, 0, 1, "input");
 
     H5Dread(patternhd, H5T_IEEE_F32LE, memspace, dataspace,
           H5P_DEFAULT, pattern);
@@ -90,7 +90,7 @@ Real* readCXI (const char* filename, int n, Real **mask)
     myMemcpyH2D(d_pattern, pattern, N*sizeof(Real));
     applyNorm(d_pattern, 1./findMax(d_pattern));
     plt.saveFloat(d_pattern, "hene_pattern");
-    plt.plotFloat(d_pattern, MOD, 0, 1, "input_pattern", 1, 0, 1);
+    plt.plotData(d_pattern, MOD, 0, 1, "input_pattern", 1, 0, 1, 0);
     /*
 
        if(mask) mask = new Mat(dims_out[0],dims_out[1],CV_8UC1);

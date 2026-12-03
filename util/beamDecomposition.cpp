@@ -46,7 +46,7 @@ int main () {
   //applyGaussMult(img, img, 40, 0);
   //add(img, img2);
   plt.init(row,col);
-  plt.plotComplexColor(img, 0, 0.5, "output");
+  plt.plotData(img, HSV, 0, 0.5, "output", 0, 0, 1, "output");
 
   //int maxl = 200;
   int ibase = 0;
@@ -123,9 +123,9 @@ int main () {
     }
   }
   zernike_reconstruct(handle, img2, radius);
-  plt.plotComplexColor(img2, 0, 1, "projected");
+  plt.plotData(img2, HSV, 0, 1, "projected", 0, 0, 1, "projected");
   add(img, img2, -1);
-  plt.plotComplexColor(img, 0, 1, "residual", 1, 0);
+  plt.plotData(img, HSV, 0, 1, "residual", 1, 0, 1, "residual");
   getMod2((Real*)img2, img);
   Real residual = sqrt(findSum((Real*)img2, row*col) / (row*col));
   fmt::println("residual = {}\n", residual);

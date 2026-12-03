@@ -53,9 +53,9 @@ int main() {
   plt.init(rows, cols);
   plt.saveComplex(cimage, "image");
   myFFT(cimage, cimage);
-  plt.plotComplex(cimage, MOD2, 1, 1./(rows*cols), "diffraction", 1, 0, 1);
-  plt.plotComplex(cimage, MOD2, 1, 1./(rows*cols), "gratings");
+  plt.plotData(cimage, MOD2, 1, 1./(rows*cols), "diffraction", 1, 0, 1, 0);
+  plt.plotData(cimage, MOD2, 1, 1./(rows*cols), "gratings", 0, 0, 0, 0);
   resize_cuda_image(pupilsize, pupilsize);
   plt.init(pupilsize, pupilsize);
-  plt.plotComplexColor(pupil, 0, 1, "image");
+  plt.plotData(pupil, HSV, 0, 1, "image", 0, 0, 1, "image");
 }

@@ -54,11 +54,11 @@ int main(int argc, char* argv[]){
     mwl.generateMWL(d_pattern, 100);
     initRand(randstate, time(NULL));
     ccdRecord(d_pattern, d_pattern, cfg.noiseLevel, randstate, cfg.exposure);
-    plt.plotFloat(d_pattern, MOD, 1, 1, "mergedlog", 1, 0, 1);
-    plt.plotFloat(d_pattern, MOD, 1, 1, "merged", 0, 0, 0);
+    plt.plotData(d_pattern, MOD, 1, 1, "mergedlog", 1, 0, 1, 0);
+    plt.plotData(d_pattern, MOD, 1, 1, "merged", 0, 0, 0, 0);
     extendToComplex(d_pattern,d_wave);
     myFFT(d_wave,d_wave);
-    plt.plotComplex(d_wave, MOD2, 1, 1./32, "autocorrelation_merged", 0, 0, 1);
+    plt.plotData(d_wave, MOD2, 1, 1./32, "autocorrelation_merged", 0, 0, 1, 0);
     mwl.solvecSpectrum((Real*)d_pattern, 800);
   }
   return 0;

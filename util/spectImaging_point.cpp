@@ -54,7 +54,7 @@ int main(){
   createMask(support , &m);
   randZero(support, mask, seed, 0.5, 1);
   plt.init(mrow, mcol);
-  plt.plotFloat(mask, MOD, 0, 1, "mask");
+  plt.plotData(mask, MOD, 0, 1, "mask", 0, 0, 0, 0);
   workspace.pointRefs(npoints, xs, ys);
   workspace.initHSI(mrow,mcol);
   //first, lets load data of indian panes.
@@ -75,15 +75,15 @@ int main(){
     resize_cuda_image(mrow, mcol);
     resize(wave, (complexFormat*)workspace.spectImages[i],imgrow, imgcol);
     multiply((complexFormat*)workspace.spectImages[i], (complexFormat*)workspace.spectImages[i], support);
-    plt.plotComplexColor(workspace.spectImages[i], 0, 1, ("hsi_orig" + std::to_string(i)).c_str(), 0);
+    plt.plotData(workspace.spectImages[i], HSV, 0, 1, ("hsi_orig" + std::to_string(i)).c_str(), 0, 0, 1, ("hsi_orig" + std::to_string(i)).c_str());
     multiply((complexFormat*)workspace.spectImages[i], (complexFormat*)workspace.spectImages[i], mask);
   }
   myCuDMalloc(Real, d_patternSum, row*col);
   workspace.generateMWLPattern(d_patternSum, 1);
   resize_cuda_image(row, col);
   //ccdRecord((Real*)d_patternSum, (Real*)d_patternSum, 1, seed, 0.02);
-  plt.plotFloat(d_patternSum, MOD, 0, 1, "mergedlog", 1, 0, 1);
-  plt.plotFloat(d_patternSum, MOD, 0, 1, "merged", 0, 0, 0);
+  plt.plotData(d_patternSum, MOD, 0, 1, "mergedlog", 1, 0, 1, 0);
+  plt.plotData(d_patternSum, MOD, 0, 1, "merged", 0, 0, 0, 0);
   //applyNorm((Real*)d_patternSum, 50);
   workspace.plotAutoCorr("hologram", (Real*)d_patternSum, 1.);
   workspace.clearHSI();

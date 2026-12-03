@@ -74,8 +74,8 @@ int main(int argc, char* argv[]){
   myMemcpyH2D(d_pupil, h_pupil, N*N*sizeof(complexFormat));
   myFree(h_pupil);
 
-  plt.plotComplex(d_pupil, MOD, 0, 1, "step1_initial_beam.png", 1, 0, 1);
-  plt.plotComplexColor(d_pupil, 0, 1, "step1_initial_beam");
+  plt.plotData(d_pupil, MOD, 0, 1, "step1_initial_beam.png", 1, 0, 1, 0);
+  plt.plotData(d_pupil, HSV, 0, 1, "step1_initial_beam", 0, 0, 1, "step1_initial_beam");
 
   // ---------- Step 2: k-vectors (angular spectrum of the pupil) ----------
   myCuDMalloc(complexFormat, d_kv, N*N);
@@ -83,8 +83,8 @@ int main(int argc, char* argv[]){
   applyNorm(d_kv, 1./(N*N));
   cudaConvertFO(d_kv);  // center the spectrum
 
-  plt.plotComplex(d_kv, MOD, 0, 1, "step2_kvectors.png", 1, 0, 1);
-  plt.plotComplex(d_kv, PHASE, 0, 1, "step2_kvectors_phase.png", 0, 0, 1);
+  plt.plotData(d_kv, MOD, 0, 1, "step2_kvectors.png", 1, 0, 1, 0);
+  plt.plotData(d_kv, PHASE, 0, 1, "step2_kvectors_phase.png", 0, 0, 1, 0);
 
   // dump centered angular spectrum
   {
@@ -142,8 +142,8 @@ int main(int argc, char* argv[]){
     myFree(h_in);
   }
 
-  plt.plotComplex(d_kvt, MOD, 0, 1, "step3_transformed_kvectors.png", 1, 0, 1);
-  plt.plotComplex(d_kvt, PHASE, 0, 1, "step3_transformed_kvectors_phase.png", 0, 0, 1);
+  plt.plotData(d_kvt, MOD, 0, 1, "step3_transformed_kvectors.png", 1, 0, 1, 0);
+  plt.plotData(d_kvt, PHASE, 0, 1, "step3_transformed_kvectors_phase.png", 0, 0, 1, 0);
   // dump rotated (centered) spectrum
   {
     myDMalloc(complexFormat, h_dump, N*N);
@@ -159,8 +159,8 @@ int main(int argc, char* argv[]){
   myCuDMalloc(complexFormat, d_surf, N*N);
   myIFFT(d_kvt, d_surf);
 
-  plt.plotComplex(d_surf, MOD, 0, 1, "step4_oblique_surface.png", 1, 0, 1);
-  plt.plotComplexColor(d_surf, 0, 1, "step4_oblique_surface");
+  plt.plotData(d_surf, MOD, 0, 1, "step4_oblique_surface.png", 1, 0, 1, 0);
+  plt.plotData(d_surf, HSV, 0, 1, "step4_oblique_surface", 0, 0, 1, "step4_oblique_surface");
 
   // ---------- Step 5 (reference): straight propagation to a flat surface ----------
   myCuDMalloc(complexFormat, d_straight, N*N);
@@ -172,8 +172,8 @@ int main(int argc, char* argv[]){
   prop.column = N;
   prop.angularSpectrumPropagate(d_pupil, d_straight);
 
-  plt.plotComplex(d_straight, MOD, 0, 1, "step5_straight_surface.png", 1, 0, 1);
-  plt.plotComplexColor(d_straight, 0, 1, "step5_straight_surface");
+  plt.plotData(d_straight, MOD, 0, 1, "step5_straight_surface.png", 1, 0, 1, 0);
+  plt.plotData(d_straight, HSV, 0, 1, "step5_straight_surface", 0, 0, 1, "step5_straight_surface");
 
   // dump oblique surface field (float32 complex) for offline analysis
   {

@@ -47,12 +47,12 @@ int main(){
       resize_cuda_image(nx,ny);
       getXYSlice(slice, H2psi , nx, ny, nz/2);
       plt.toVideo = psivid;
-      plt.plotFloat(slice, MOD2, 0, 5e4, "",1,0,1,("psi,iter="+to_string(i)).c_str());
+      plt.plotData(slice, MOD2, 0, 5e4, "", 1, 0, 1, ("psi,iter="+to_string(i)).c_str());
       //applyNorm(slice, 1./findMax(slice));
       //plt.videoFrame(slice);
     }
   }
   plt.saveVideo(psivid);
   plt.toVideo = -1;
-  plt.plotFloat(slice, MOD2, 0, 5e4, "psi",1,0,1);
+  plt.plotData(slice, MOD2, 0, 5e4, "psi", 1, 0, 1, 0);
 }

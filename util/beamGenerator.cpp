@@ -107,6 +107,6 @@ int main() {
   //applyNorm(image1,4);
   //getMod2(image, image1);
   plt.init(rows, cols);
-  plt.plotFloat(image, MOD, 0, 1, "image");
+  plt.plotData(image, MOD, 0, 1, "image", 0, 0, 0, 0);
   plt.saveFloat(image, "image");
 }

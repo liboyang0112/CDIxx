@@ -58,7 +58,7 @@ int main(int argc, char** argv){
       resize_cuda_image(objrow, objcol);
       pad(d_input, d_obj, objrow/cdi.oversampling, objcol/cdi.oversampling);
       plt.init(objrow, objcol);
-      plt.plotFloat(d_obj, MOD, 0, 1, "object", 0, 0, 0);
+      plt.plotData(d_obj, MOD, 0, 1, "object", 0, 0, 0, 0);
       myCuFree(d_input);
     }
   }else{
@@ -125,7 +125,7 @@ int main(int argc, char** argv){
         plt.init(mwl.row, mwl.column);
         pad(d_input, d_obj, objrow/cdi.oversampling, objcol/cdi.oversampling);
         if(j<nconfig){
-          plt.plotFloat(d_obj, MOD, 0, 1, ("input"+to_string(j)).c_str(), 0);
+          plt.plotData(d_obj, MOD, 0, 1, ("input"+to_string(j)).c_str(), 0, 0, 0, 0);
         }
       }
       mwl.generateMWL(d_obj, d_patternSum, d_solved);
@@ -149,9 +149,9 @@ int main(int argc, char** argv){
         fillLMDB(handle, &key, 2, ptrs, sizes);
       }
       if(j<nconfig){
-        plt.plotFloat(d_patternSum, MOD, 0, 1, ("merged"+to_string(j)).c_str(), 0);
-        plt.plotFloat(d_patternSum, MOD, 0, 1, ("mergedlog"+to_string(j)).c_str(), 1, 0, 1);
-        plt.plotComplex(d_solved, REAL, 0, 1, ("singlelog"+to_string(j)).c_str(), 1, 0, 1);
+        plt.plotData(d_patternSum, MOD, 0, 1, ("merged"+to_string(j)).c_str(), 0, 0, 0, 0);
+        plt.plotData(d_patternSum, MOD, 0, 1, ("mergedlog"+to_string(j)).c_str(), 1, 0, 1, 0);
+        plt.plotData(d_solved, REAL, 0, 1, ("singlelog"+to_string(j)).c_str(), 1, 0, 1, 0);
       }
     }else{
       myCuFree(d_patternSum);
@@ -164,8 +164,8 @@ int main(int argc, char** argv){
         else pad(intensity, realcache, tmprow, tmpcol);
         extendToComplex(realcache, d_solved);
       }
-      plt.plotFloat(d_patternSum, MOD, 0, 1, ("mergedlog"+to_string(j)).c_str(), 1, 0, 1);
-      plt.plotFloat(d_patternSum, MOD, 0, 1, ("merged"+to_string(j)).c_str(), 0);
+      plt.plotData(d_patternSum, MOD, 0, 1, ("mergedlog"+to_string(j)).c_str(), 1, 0, 1, 0);
+      plt.plotData(d_patternSum, MOD, 0, 1, ("merged"+to_string(j)).c_str(), 0, 0, 0, 0);
     }
     if(cdi.doIteration){
       extendToComplex(d_patternSum, d_CpatternSum);
@@ -174,10 +174,10 @@ int main(int argc, char** argv){
         mwl.solveMWL(d_CpatternSum, d_solved, cdi.noiseLevel, 0, cdi.nIter, 1, 0);
         getMod(d_patternSum, d_solved);
         plt.saveFloat(d_patternSum, "pattern");
-        plt.plotComplex(d_solved, MOD, 0, 1, ("solved"+to_string(j)).c_str(), 0);
-        plt.plotComplex(d_solved, MOD, 0, 1, ("solvedlog"+to_string(j)).c_str(), 1, 0, 1);
+        plt.plotData(d_solved, MOD, 0, 1, ("solved"+to_string(j)).c_str(), 0, 0, 0, 0);
+        plt.plotData(d_solved, MOD, 0, 1, ("solvedlog"+to_string(j)).c_str(), 1, 0, 1, 0);
         myFFT(d_solved, d_CpatternSum);
-        plt.plotComplex(d_CpatternSum, MOD, 1, 2./mwl.row, ("autocsolved"+to_string(j)).c_str(), 1);
+        plt.plotData(d_CpatternSum, MOD, 1, 2./mwl.row, ("autocsolved"+to_string(j)).c_str(), 1, 0, 0, 0);
       }
       if(cdi.solveSpectrum) {
         mwl.resetSpectra();
@@ -204,8 +204,8 @@ int main(int argc, char** argv){
         extendToComplex(cdi.patternData, d_solved);
         cudaConvertFO(d_solved);
         //mwl.solveMWL(d_CpatternSum, d_solved, 0, 20); // starting point
-        plt.plotComplex(d_solved, MOD, 0, 1, ("solved"+to_string(i)).c_str(), 0);
-        plt.plotComplex(d_solved, MOD, 0, 1, ("solvedlog"+to_string(i)).c_str(), 1);
+        plt.plotData(d_solved, MOD, 0, 1, ("solved"+to_string(i)).c_str(), 0, 0, 0, 0);
+        plt.plotData(d_solved, MOD, 0, 1, ("solvedlog"+to_string(i)).c_str(), 1, 0, 0, 0);
         getMod(d_patternSum, d_solved);
         applyNorm(d_patternSum, 1./cdi.exposure);
         cdi.setPattern(d_patternSum);

@@ -22,7 +22,7 @@ void broadBand_base::plotAutoCorr(const char* filename, Real* pattern, Real weig
   init_fft(row, column);
   myIFFT(cache, cache);
   resize_cuda_image(row, column);
-  plt.plotComplexColor(cache, 1, weight, filename, 0, 0);
+  plt.plotData(cache, HSV, 1, weight, filename, 0, 0, 1, filename);
 }
 
 void broadBand::init(int nrow, int ncol, int nlambda_, double* lambdas_, double* spectra_){
@@ -308,19 +308,19 @@ void broadBand::generateMWL(Real* d_input, Real* d_patternSum, complexFormat* si
     pad( d_inputWave, d_intensity, row, column);
     if(0 && thisrow == rows[0]*2) {
       plt.init(thisrow, thiscol);
-      plt.plotComplex(d_intensity, MOD, 0, 1, "padded_demo", 0, 0, 0);
+      plt.plotData(d_intensity, MOD, 0, 1, "padded_demo", 0, 0, 0, 0);
     }
     myFFTM( locplan[i], d_intensity,d_intensity);
     cudaConvertFO(d_intensity);
     if(0&&thisrow == rows[0]*2) {
-      plt.plotComplex(d_intensity, MOD2, 0, 1./(thisrow*thiscol), "padded_fft_demo", 1, 0, 1);
+      plt.plotData(d_intensity, MOD2, 0, 1./(thisrow*thiscol), "padded_fft_demo", 1, 0, 1, 0);
     }
     resize_cuda_image(row, column);
     crop(d_intensity,d_patternAmp,thisrow,thiscol);
     applyNorm(d_patternAmp, sqrt(spectra[i]/(thiscol*thisrow)));
     if(0&&thisrow == rows[0]*2) {
       plt.init(row, column);
-      plt.plotComplex(d_patternAmp, MOD2, 0, 1./spectra[i], "pattern1_demo", 1, 0, 1);
+      plt.plotData(d_patternAmp, MOD2, 0, 1./spectra[i], "pattern1_demo", 1, 0, 1, 0);
     }
     if(i==0) {
       getMod2((Real*)d_patternSum, d_patternAmp);

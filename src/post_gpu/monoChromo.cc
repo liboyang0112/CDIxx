@@ -48,7 +48,7 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
     myCuMalloc(Real, sptimg, row*column);
     createMaskBar(sptimg, cuda_spt, 0);
     applyMaskBar(sptimg, d_input, 0.99);
-    plt.plotFloat(sptimg, MOD, 0, 1, "innerprodspt", 0);
+    plt.plotData(sptimg, MOD, 0, 1, "innerprodspt", 0, 0, 0, 0);
   }
   if(nlambda<0) fmt::println("nlambda not initialized: {}",nlambda);
   size_t sz = row*column;
@@ -231,7 +231,7 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
     //myIFFT(d_output, d_output);
   }
   if(writeResidual) {
-    plt.plotComplex(deltab, REAL, 0, 1, "residual_pulseGen", 1, 0, 1);
+    plt.plotData(deltab, REAL, 0, 1, "residual_pulseGen", 1, 0, 1, 0);
     add(deltab,d_input, -1);
     fresidual->close();
     delete fresidual;
@@ -268,7 +268,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
     myCuMalloc(Real, sptimg, row*column);
     createMaskBar(sptimg, cuda_spt, 0);
     applyMaskBar(sptimg, d_input, 0.99);
-    plt.plotFloat(sptimg, MOD, 0, 1, "innerprodspt", 0);
+    plt.plotData(sptimg, MOD, 0, 1, "innerprodspt", 0, 0, 0, 0);
   }
   size_t sz = row*column*sizeof(complexFormat);
   size_t nsz = sz/sizeof(complexFormat);
@@ -429,7 +429,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
       }
       //plt.toVideo = vidhandle_probe;
       //plt.plotComplexColor(d_output, 0, 1, ("recon_mono"+to_string(iter)).c_str(), 1);
-      plt.plotComplex(d_output, MOD, 0, 1, ("recon_mono"+to_string(iter)).c_str(), 1, 0, 1);
+      plt.plotData(d_output, MOD, 0, 1, ("recon_mono"+to_string(iter)).c_str(), 1, 0, 1, 0);
       plt.toVideo = -1;
     }
   }
@@ -441,7 +441,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
   //applyNorm(d_output, 1./(row*column));
   //myIFFT(d_output, d_output);
   if(writeResidual) {
-    plt.plotComplex(deltab, REAL, 0, 1, "residual_pulseGen", 1, 0, 1);
+    plt.plotData(deltab, REAL, 0, 1, "residual_pulseGen", 1, 0, 1, 0);
     add(deltab,d_input, -1);
     fresidual->close();
     delete fresidual;

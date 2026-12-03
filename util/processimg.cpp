@@ -53,7 +53,7 @@ int main(int argc, char** argv )
   //createMask(d_mask, cuda_spt);
   //applyMask(d_bit, d_mask);
   applyThreshold(d_bit, d_sig, findMax(d_bit)/2);
-  plt.plotFloat(d_bit, MOD, 0, 1, "bit", 1);
+  plt.plotData(d_bit, MOD, 0, 1, "bit", 1, 0, 0, 0);
   complexFormat mid = findMiddle(d_bit, row*col);
   Real midx = mid.x*row;
   Real midy = mid.y*col;
@@ -95,8 +95,8 @@ int main(int argc, char** argv )
   extendToComplex(d_sig,xc);
   init_fft(finsize,finsize);
   myFFT(xc, xc);
-  plt.plotFloat(d_sig, MOD, 0, 1, "logimagemerged", 1, 0, 1);
-  plt.plotComplex(xc, MOD2, 1, 1./finsize, "autocorrelation", 1, 0, 1);
+  plt.plotData(d_sig, MOD, 0, 1, "logimagemerged", 1, 0, 1, 0);
+  plt.plotData(xc, MOD2, 1, 1./finsize, "autocorrelation", 1, 0, 1, 0);
   plt.saveFloat(d_sig, argv[4]);
   //fmt::println("Summation: {}.", size_t(findSum(d_sig)*65535));
   return 0;

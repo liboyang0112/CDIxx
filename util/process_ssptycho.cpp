@@ -46,7 +46,7 @@ void process_pair(Real* d_bkg, Real* d_sig, int row, int col,
     applyThreshold(d_bit, d_center, max / 2);
     fmt::println("max = {:f} (center {}x{})", max, srow, scol);
     plt.init(srow, scol);
-    plt.plotFloat(d_bit, MOD, 0, 1, "bit", 1, 0, 1);
+    plt.plotData(d_bit, MOD, 0, 1, "bit", 1, 0, 1, 0);
 
     complexFormat mid = findMiddle(d_bit, srow * scol);
     midx = mid.x * srow;
@@ -111,8 +111,8 @@ void process_pair(Real* d_bkg, Real* d_sig, int row, int col,
   init_fft(finsize, finsize);
   myFFT(xc, xc);
 
-  plt.plotFloat(d_sig, MOD, 0, 1, (std::string(output_path) + "_logimage").c_str(), 1, 0, 1);
-  plt.plotComplex(xc, MOD2, 1, 1./finsize, (std::string(output_path) + "_autocorrelation").c_str(), 1, 0, 1);
+  plt.plotData(d_sig, MOD, 0, 1, (std::string(output_path) + "_logimage").c_str(), 1, 0, 1, 0);
+  plt.plotData(xc, MOD2, 1, 1./finsize, (std::string(output_path) + "_autocorrelation").c_str(), 1, 0, 1, 0);
 
   // Save raw data (plt.saveFloat writes .bin in the correct format)
   plt.saveFloat(d_sig, output_path);

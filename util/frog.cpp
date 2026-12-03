@@ -132,12 +132,12 @@ void solveE(complexFormat* E, Real* traceIntensity, Real* spectrum, complexForma
       int pltn = niter-1;
       if(i == pltn){
         plt.init(ndelay,nspect);
-        plt.plotFloat(recTraceIntensity, MOD, 0, 1, "debug", 1, 0, 1);
+        plt.plotData(recTraceIntensity, MOD, 0, 1, "debug", 1, 0, 1, 0);
       }
       add(recTraceIntensity, traceIntensity, -nspect);
       if(i == pltn){
-        plt.plotFloat(recTraceIntensity, MOD, 0, 1, "debug1", 1, 0, 1);
-        plt.plotFloat(traceIntensity, MOD, 0, nspect, "debug2", 1, 0, 1);
+        plt.plotData(recTraceIntensity, MOD, 0, 1, "debug1", 1, 0, 1, 0);
+        plt.plotData(traceIntensity, MOD, 0, nspect, "debug2", 1, 0, 1, 0);
       }
       getMod2(recTraceIntensity, recTraceIntensity);
       Real err = sqrt(findSum(recTraceIntensity)/(nspect*ndelay));
@@ -161,7 +161,7 @@ void computeTrace(int nfulldelay, Real* d_fulldelays, int nspect, complexFormat*
   plt.init(nfulldelay,nspect);
   genTrace(d_cE, d_cE, d_fulltraces, d_fulldelays);
   convertFOy(d_fulltraces);
-  plt.plotComplex(d_fulltraces, MOD2, 0, 1, "trace_truth", 1, 0, 1);
+  plt.plotData(d_fulltraces, MOD2, 0, 1, "trace_truth", 1, 0, 1, 0);
 }
 
 void genE(int nspect, complexFormat* d_cE, complexFormat* ccE){
@@ -187,7 +187,7 @@ void computeDownsampledTrace(int izeroDelay, int ndelay, int nspect, int nspectm
   initRand(state, time(NULL));
   ccdRecord(d_traceIntensity, d_traceIntensity, noiseLevel, state, 1);
   plt.init(ndelay,nspect);
-  plt.plotFloat(d_traceIntensity, MOD, 0, 1, "trace_sampled", 1, 0, 1);
+  plt.plotData(d_traceIntensity, MOD, 0, 1, "trace_sampled", 1, 0, 1, 0);
 }
 
 //int main(int argc, char** argv )
@@ -284,12 +284,12 @@ int main()
       d_traceLambda = traceExp;  // use the readImage buffer directly (no D2D)
       resize_cuda_image(nfulldelay,nspect);
       plt.init(nfulldelay, nspect);
-      plt.plotFloat(d_traceLambda, MOD, 0, 1, "inputimg.png", 1, 0, 1);
+      plt.plotData(d_traceLambda, MOD, 0, 1, "inputimg.png", 1, 0, 1, 0);
       resize_cuda_image(nfulldelay, 1);
       traceLambdaToFreq(d_fulltraceIntensity, d_traceLambda, d_freqs, nspect, minfreq, freqspacing, freqshift);
       resize_cuda_image(nfulldelay,nspect);
       applyNorm(d_fulltraceIntensity, 1./findMax(d_fulltraceIntensity));
-      plt.plotFloat(d_fulltraceIntensity, MOD, 0, 1, "inputtrace", 1, 0, 1);
+      plt.plotData(d_fulltraceIntensity, MOD, 0, 1, "inputtrace", 1, 0, 1, 0);
       computeDownsampledTrace(508, ndelay, nspect, nspectm, d_delays, d_fulltraceIntensity, d_traceIntensity, noiseLevel);
       resize_cuda_image(ndelay,nspect);
       plt.init(ndelay, nspect);
@@ -345,6 +345,6 @@ int main()
   plt.init(nfulldelay,nspect);
   genTrace(d_cE, d_cE, d_fulltraces, d_fulldelays);
   convertFOy(d_fulltraces);
-  plt.plotComplex(d_fulltraces, MOD2, 0, 1, "trace_recon_full", 1, 0, 1);
+  plt.plotData(d_fulltraces, MOD2, 0, 1, "trace_recon_full", 1, 0, 1, 0);
   return 0;
 }

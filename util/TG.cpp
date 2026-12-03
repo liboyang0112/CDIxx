@@ -47,10 +47,10 @@ int main() {
   }
   myMemcpyH2D(d_inputField, inputField, row*column*sizeof(complexFormat));
   plt.init(row,column);
-  plt.plotComplexColor(d_inputField, 0, 1, "input", 0, 0);
+  plt.plotData(d_inputField, HSV, 0, 1, "input", 0, 0, 1, "input");
   cudaConvertFO(d_inputField);
   init_fft(row,column);
   myFFT(d_inputField, imageTarget);
-  plt.plotComplexColor(imageTarget, 1, 1./row, "output", 0, 0);
+  plt.plotData(imageTarget, HSV, 1, 1./row, "output", 0, 0, 1, "output");
   return 0;
 }

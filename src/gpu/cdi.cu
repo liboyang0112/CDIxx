@@ -1,6 +1,6 @@
 #include "cudaConfig.hpp"
 #include "format.hpp"
-enum mode {MOD2,MOD, REAL, IMAG, PHASE, PHASERAD};
+enum mode {MOD2,MOD, REAL, IMAG, PHASE};
 #include "cudaDefs_h.cu"
 #include "cuComplex.h"
 #include "memManager.hpp"
@@ -80,7 +80,6 @@ __forceinline__ __device__ Real cugetVal(mode m, cuComplex &data, Real decay, bo
     case MOD: target = cuCabsf(data)*decay; break;
     case MOD2: target = (data.x*data.x+data.y*data.y)*decay; break;
     case PHASE: target = atan2(data.y,data.x)/2/M_PI+0.5; break;
-    case PHASERAD: target = atan2(data.y,data.x); break;
     case REAL:{
       target = data.x*decay;
       if(islog){
@@ -150,8 +149,61 @@ void processFloat(Real* cudaData, pixeltype* cache, mode m, bool isFrequency, Re
 void processComplex(complexFormat* cudaData, pixeltype* cache, mode m, bool isFrequency, Real decay, bool islog, bool isFlip){
   processWrap<complexFormat><<<numBlocks, threadsPerBlock>>>(addVar((cuComplex*)cudaData, cache, m, isFrequency, decay, islog, isFlip));
 }
+// turbo colormap: quadratic fit per 32-step sector (same coefficients as the old host LUT);
+// x is the 8-bit intensity (0-255)
+__constant__ float d_turboFit[3][8][3] = {
+  {{48.628736, 1.26493952, 0.0179480064}, {12.9012, 3.17599, -0.0432176},
+   {550.736, -13.3905, 0.0850816}, {-377.035, 4.95565, -0.00546875},
+   {-461.663, 6.91765, -0.0158418}, {-904.194, 12.7805, -0.0352175},
+   {-397.815, 7.43316, -0.0210902}, {-513.745, 8.50106, -0.0235486}},
+  {{18.3699, 2.98435, -0.00590619}, {25.5339, 2.60115, -0.000838337},
+   {-65.9885, 5.48243, -0.023616}, {-90.9164, 5.82642, -0.024485},
+   {-47.1592, 5.39126, -0.0237502}, {-65.915, 5.26759, -0.0222375},
+   {1648.81, -12.6094, 0.0243797}, {1160.21, -8.10854, 0.014018}},
+  {{59.4351, 7.57781, -0.0720408}, {29.4288, 9.18296, -0.0932682},
+   {391.685, -2.3166, -0.0016649}, {770.071, -8.98098, 0.0266769},
+   {606.475, -7.75046, 0.0270971}, {-638.138, 8.68843, -0.0270811},
+   {1017.44, -8.76258, 0.0189386}, {625.18, -5.14916, 0.0106199}}
+};
+__forceinline__ __device__ void turbo8(Real x, col_rgb* out){
+  int sec = (int)x / 32;
+  char* col = (char*)out;
+  for(int c = 0 ; c < 3; c++){
+    int val = (int)(d_turboFit[c][sec][0] + d_turboFit[c][sec][1]*x + d_turboFit[c][sec][2]*x*x);
+    if(val < 0) val = 0;
+    else if(val > 255) val = 255;
+    col[c] = val;
+  }
+}
+// like process, but writes turbo-mapped col_rgb directly (one pass, no LUT init)
+cuFuncTemplate(processColor,(cuComplex* cudaData, col_rgb* cache, mode m, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0),(cudaData, cache, m, isFrequency, decay, islog, isFlip),{
+  cudaIdx()
+  int halfrow = cuda_row>>1;
+  int halfcol = cuda_column>>1;
+  int targetx = x;
+  int targety = y;
+  if(isFrequency) {
+    targetx = x<halfrow?x+halfrow:(x-halfrow);
+    targety = y<halfcol?y+halfcol:(y-halfcol);
+  }
+  if(isFlip){
+    targetx = cuda_row-x-1;
+  }
+  Real target = cugetVal(m, ((T*)cudaData)[index],decay,islog);
+  if(target < 0) target = 0;
+  else if(target>=vars.rcolor) {
+    target=vars.rcolor-1;
+  }
+  turbo8((Real)((int)target >> 8), &(cache[targetx*cuda_column+targety]));
+})
+void processFloatColor(Real* cudaData, col_rgb* cache, mode m, bool isFrequency, Real decay, bool islog, bool isFlip){
+  processColorWrap<Real><<<numBlocks, threadsPerBlock>>>(addVar((cuComplex*)cudaData, cache, m, isFrequency, decay, islog, isFlip));
+}
+void processComplexColor(complexFormat* cudaData, col_rgb* cache, mode m, bool isFrequency, Real decay, bool islog, bool isFlip){
+  processColorWrap<complexFormat><<<numBlocks, threadsPerBlock>>>(addVar((cuComplex*)cudaData, cache, m, isFrequency, decay, islog, isFlip));
+}
 
-cuFunc(process_rgb,(cuComplex* cudaData, col_rgb* cache, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0, bool phaseOnly = 0),(cudaData, cache, isFrequency, decay, islog, isFlip, phaseOnly),{
+cuFunc(process_rgb,(cuComplex* cudaData, col_rgb* cache, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0, bool fullSat = 0),(cudaData, cache, isFrequency, decay, islog, isFlip, fullSat),{
   cudaIdx()
   int halfrow = cuda_row>>1;
   int halfcol = cuda_column>>1;
@@ -169,11 +221,15 @@ cuFunc(process_rgb,(cuComplex* cudaData, col_rgb* cache, bool isFrequency=0, Rea
   Real phase = atan2(data.y,data.x)/2/M_PI+0.5; //0-1
   if(phase < 0) phase += 1;
   if(phase == 1) phase = 0;
+  // brightness (V): a 3-cycle triangle in [0.5,0.75] so colored pixels keep
+  // a lower gray floor (V(1-S)) than a flat V=1 would give -> less washed out
   Real value = phase;
   value = 3*value + 0.5;
   value = fabs(value - round(value))/2 + 0.5;
-
-  if(!phaseOnly){
+  if(fullSat){
+    // PUREHSV: saturation forced to 1 (|amp| := 1) -> phase-only color wheel
+    hsvToRGB(phase, 1, value, col);
+  }else{
     Real mod = cuCabsf(data)*decay;
     if(mod > 1) mod = 1;
     if(islog){
@@ -184,10 +240,9 @@ cuFunc(process_rgb,(cuComplex* cudaData, col_rgb* cache, bool isFrequency=0, Rea
         else mod = mod*logv/(2*ab);
       }
     }
+    // hue = phase, saturation = |amp|, value amplitude-blended (keeps colors rich)
     value = (1-mod) + mod*value;
     hsvToRGB(phase, mod, value, col);
-  }else{
-    hsvToRGB(phase, 1, value, col);
   }
 })
 __forceinline__ __device__ void encode_float_to_rgb_interleaved(float x, col_rgb* out) {

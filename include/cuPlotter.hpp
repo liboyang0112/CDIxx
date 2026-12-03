@@ -4,14 +4,18 @@
 #include "format.hpp"
 #include <cstdint>
 #include <pthread.h>
-enum mode {MOD2,MOD, REAL, IMAG, PHASE, PHASERAD};
+// MOD/MOD2/REAL/IMAG/PHASE: a scalar component, shown gray or turbo (isColor).
+// HSV: complex field rendered as a color wavefront — hue = phase, saturation =
+//      |amp|, value amplitude-blended (so colored pixels stay rich, not washed out).
+// PUREHSV: like HSV but with saturation forced to 1 (|amp| := 1) — a phase-only
+//      full-saturation color wheel.
+enum mode {MOD2,MOD, REAL, IMAG, PHASE, HSV, PUREHSV};
 
 class cuPlotter
 {
   int rows;
   int cols;
   void *cuCache_data = 0; //cv format
-  void *cuRGB_data = 0; //GPU RGB buffer for JPEG
   void *cv_data = 0; //cv_data = cv_cache->data
   void *cv_complex_data = 0; //cv_data = cv_cache->data
                                //
@@ -21,7 +25,6 @@ class cuPlotter
   friend void* encThreadFunc(void* args);
   const char* prefix = 0;
   int nvid = 0;
-  unsigned long int vid_thread = 0;
   // Async encode thread state
   void* enc_buf = 0;  // source GPU buffer (locked while encoding)
   pthread_mutex_t enc_mutex;
@@ -37,10 +40,13 @@ class cuPlotter
   void* videoPreview[100];
   bool isOnline[100];
   int toVideo = -1;
-  int writeVideo = -1;
   void* preview_dPtr = 0; // GPU pointer to preview shared buffer (OPAQUE_FD)
   void startEncThread();
   void stopEncThread();
+  // write cuCache_data (computed by plotData) to file or video
+  void output(const char* label, const char* caption, bool isColor);
+  // shared plot pipeline; isComplex is derived from the overload's pointer type
+  void plotImpl(const void* cudaData, bool isComplex, mode m, bool isFrequency, Real decay, const char* label, bool islog, bool isFlip, bool isColor, const char* caption);
   cuPlotter():cuCache_data(0),cv_data(0),cv_complex_data(0),cv_cache(0){
     pthread_mutex_init(&enc_mutex, nullptr);
     pthread_cond_init(&enc_cond, nullptr);
@@ -57,16 +63,18 @@ class cuPlotter
   void freeMem();
   void saveFloat(Real* cudaData, const char* label= "default");  //call saveData
   void saveComplex(complexFormat* cudaData, const char* label= "default");  //call saveData
-  void plotComplex(complexFormat* cudaData, const mode m=MOD, bool isFrequency=0, Real decay=1, const char* label= "default",bool islog = 0, bool isFlip = 0, bool isColor = 0, const char* caption = 0);  //call processData
-  void plotComplexColor(complexFormat* cudaData, bool isFrequency=0, Real decay=1, const char* label= "default",bool islog = 0, bool isFlip = 0, bool phaseOnly = 0);  //call processData
-  void plotFloat(Real* cudaData, const mode m=MOD, bool isFrequency=0, Real decay=1, const char* label= "default",bool islog = 0, bool isFlip = 0, bool isColor = 0, const char* caption = 0);
-  void* processFloatData(Real* cudaData, const mode m=MOD, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0); //calculate using cuCache_data and copy data to cv_data
-  void* processComplexData(complexFormat* cudaData, const mode m=MOD, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0); //calculate using cuCache_data and copy data to cv_data
-  void plot(const char* label, bool islog = 0, const char* caption = 0);
+  // unified plot: compute into cuCache_data (pixeltype gray, or col_rgb when isColor), then write file/video.
+  // The input type selects the data kind (Real* -> real buffer, complexFormat* -> complex field).
+  // m=HSV renders a complex color wavefront (hue=phase, saturation=|amp|); other modes are shown
+  // gray (isColor=0) or with the turbo colormap (isColor=1, log scaling applied before the map).
+  void plotData(Real* cudaData, const mode m=MOD, bool isFrequency=0, Real decay=1, const char* label= "default", bool islog=0, bool isFlip=0, bool isColor=0, const char* caption=0);
+  void plotData(complexFormat* cudaData, const mode m=MOD, bool isFrequency=0, Real decay=1, const char* label= "default", bool islog=0, bool isFlip=0, bool isColor=0, const char* caption=0);
   ~cuPlotter();
 };
 extern cuPlotter plt;
 void processFloat(Real* cudaData, pixeltype* cache, mode m, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0);
 void processComplex(complexFormat* cudaData, pixeltype* cache, mode m, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0);
-void process_rgb(complexFormat* cudaData, col_rgb* cache, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0, bool phaseOnly = 0);
+void processFloatColor(Real* cudaData, col_rgb* cache, mode m, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0);
+void processComplexColor(complexFormat* cudaData, col_rgb* cache, mode m, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0);
+void process_rgb(complexFormat* cudaData, col_rgb* cache, bool isFrequency=0, Real decay = 1, bool islog = 0, bool isFlip = 0, bool fullSat = 0);
 #endif

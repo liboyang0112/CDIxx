@@ -46,10 +46,6 @@ int cuPlotter::initVideo(const char* filename, int fps, bool preview, bool onlin
   return handle;
 }
 void cuPlotter::saveVideo(int handle){
-  if(vid_thread) {
-    pthread_join(vid_thread, nullptr);
-    vid_thread = 0;
-  }
   // Wait for in-flight encode to complete, then stop thread
   if (enc_thread) {
     pthread_mutex_lock(&enc_mutex);
@@ -92,8 +88,7 @@ void cuPlotter::init(int rows_, int cols_, const char* prefix_){
   cols=cols_;
   myMalloc(uint8_t, cv_cache, rows*cols*3);
   myMalloc(pixeltype, cv_data, rows*cols);
-  myCuMalloc(uint8_t, cuCache_data, rows*cols*3);
-  myCuMalloc(uint8_t, cuRGB_data, rows*cols*3);
+  myCuMalloc(col_rgb, cuCache_data, rows*cols);
   if (prefix) {        // Free previous string if reinitializing
     free(const_cast<char*>(prefix));
   }
@@ -119,27 +114,78 @@ void cuPlotter::freeMem(){
     cv_complex_data = 0;
   }
   if(cuCache_data) { memMngr.returnCache(cuCache_data); cuCache_data = 0; }
-  if(cuRGB_data) { memMngr.returnCache(cuRGB_data); cuRGB_data = 0; }
 }
 
-void* cuPlotter::processFloatData(Real* cudaData, const mode m, bool isFrequency, Real decay, bool islog, bool isFlip){
-  if(!cuCache_data) myCuMalloc(pixeltype, cuCache_data, rows*cols);
-  processFloat(cudaData, (pixeltype*)cuCache_data, m, isFrequency, decay, islog, isFlip);
-  myMemcpyD2H(cv_data, cuCache_data,rows*cols*sizeof(pixeltype));
-  return cv_data;
-};
-void* cuPlotter::processComplexData(complexFormat* cudaData, const mode m, bool isFrequency, Real decay, bool islog, bool isFlip){
-  if(!cuCache_data) {
-    myCuMalloc(pixeltype, cuCache_data, rows*cols);
+void cuPlotter::plotData(Real* cudaData, mode m, bool isFrequency, Real decay, const char* label, bool islog, bool isFlip, bool isColor, const char* caption){
+  plotImpl(cudaData, false, m, isFrequency, decay, label, islog, isFlip, isColor, caption);
+}
+void cuPlotter::plotData(complexFormat* cudaData, mode m, bool isFrequency, Real decay, const char* label, bool islog, bool isFlip, bool isColor, const char* caption){
+  plotImpl(cudaData, true, m, isFrequency, decay, label, islog, isFlip, isColor, caption);
+}
+
+// compute into cuCache_data: pixeltype (gray) or col_rgb (color)
+void cuPlotter::plotImpl(const void* cudaData, bool isComplex, mode m, bool isFrequency, Real decay, const char* label, bool islog, bool isFlip, bool isColor, const char* caption){
+  if(!cuCache_data) myCuMalloc(col_rgb, cuCache_data, rows*cols);
+  if(m == HSV || m == PUREHSV){
+    // color wavefront: hue = phase, saturation = |amp| (PUREHSV forces |amp| := 1)
+    process_rgb((complexFormat*)cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, (m == PUREHSV));
+    isColor = true;
+  } else if(isColor){
+    if(isComplex)
+      processComplexColor((complexFormat*)cudaData, (col_rgb*)cuCache_data, m, isFrequency, decay, islog, isFlip);
+    else
+      processFloatColor((Real*)cudaData, (col_rgb*)cuCache_data, m, isFrequency, decay, islog, isFlip);
+  } else {
+    if(isComplex)
+      processComplex((complexFormat*)cudaData, (pixeltype*)cuCache_data, m, isFrequency, decay, islog, isFlip);
+    else
+      processFloat((Real*)cudaData, (pixeltype*)cuCache_data, m, isFrequency, decay, islog, isFlip);
   }
-  processComplex(cudaData, (pixeltype*)cuCache_data, m,isFrequency, decay, islog, isFlip);
-  myMemcpyD2H(cv_data, cuCache_data,rows*cols*sizeof(pixeltype));
-  return cv_data;
-};
-void* flushVideo_thread(void* args){
-  cuPlotter* _plt = (cuPlotter*)args;
-  flushVideo(_plt->videoWriterVec[_plt->writeVideo], _plt->cv_cache);
-  return nullptr;
+  output(label, caption, isColor);
+}
+
+// write cuCache_data to file or video
+void cuPlotter::output(const char* label, const char* caption, bool isColor){
+  std::string fname = label;
+  if(fname.find(".")==std::string::npos) fname += isColor ? ".jpg" : ".png";
+  bool isJPG = fname.find(".jpg")!=std::string::npos;
+  if(isColor && toVideo>=0) {
+    if(videoPreview[toVideo] && !isOnline[toVideo]) {
+      if(!preview_dPtr) {
+        int fd = previewGetFd(videoPreview[toVideo]);
+        size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
+        importVulkanFd(fd, sz, &preview_dPtr);
+      }
+      rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
+      updatePreview(videoPreview[toVideo], preview_dPtr);
+    }
+    startEncThread();
+    pthread_mutex_lock(&enc_mutex);
+    while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
+    enc_buf = cuCache_data;
+    enc_handle = toVideo;
+    enc_online = (isOnline[toVideo] && videoPreview[toVideo]) ? 1 : 0;
+    enc_state = 1;
+    pthread_cond_signal(&enc_cond);
+    pthread_mutex_unlock(&enc_mutex);
+    return;
+  }
+  if(isColor) {
+    if(isJPG) {
+      writeJPEG_GPU(cuCache_data, rows, cols, (prefix + fname).c_str(), 100);
+    } else {
+      myMemcpyD2H(cv_cache, cuCache_data, rows*cols*sizeof(col_rgb));
+      char color[3] = {-1,0,0};
+      if(caption) putText(caption, 0, rows-1, rows, cols, cv_cache, 1, color);
+      writePng((prefix + fname).c_str(), cv_cache, rows, cols, 8, 1);
+    }
+  } else {
+    myMemcpyD2H(cv_data, cuCache_data, rows*cols*sizeof(pixeltype));
+    pixeltype color = -1;
+    if(caption) putText(caption, 0, rows-1, rows, cols, cv_data, 0, &color);
+    writePng((prefix + fname).c_str(), cv_data, rows, cols, CCDBits, 0);
+  }
+  fmt::println("written to file {}", prefix + fname);
 }
 void* encThreadFunc(void* args) {
   cuPlotter* self = (cuPlotter*)args;
@@ -182,84 +228,6 @@ void cuPlotter::stopEncThread() {
   pthread_join(enc_thread, nullptr);
   enc_thread = 0;
 }
-void cuPlotter::plotComplexColor(complexFormat* cudaData, bool isFrequency, Real decay, const char* label,bool islog, bool isFlip, bool phaseOnly){
-  if(vid_thread) {
-    pthread_join(vid_thread, nullptr);
-    vid_thread = 0;
-  }
-  std::string fname = (prefix + std::string(label));
-  if(std::string(label).find(".")==std::string::npos) fname += ".jpg";
-  bool isJPG = fname.find(".jpg")!=std::string::npos;
-  if(!cuCache_data) myCuMalloc(col_rgb, cuCache_data, rows*cols);
-  process_rgb(cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, phaseOnly);
-
-  // Video output: async encode + write
-  if(toVideo >= 0) {
-    if(videoPreview[toVideo] && !isOnline[toVideo]) {
-      if (!preview_dPtr) {
-        int fd = previewGetFd(videoPreview[toVideo]);
-        size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
-        importVulkanFd(fd, sz, &preview_dPtr);
-      }
-        rgbToRGBA((const uint8_t*)cuCache_data, (uint8_t*)preview_dPtr);
-        updatePreview(videoPreview[toVideo], preview_dPtr);
-    }
-    startEncThread();
-    pthread_mutex_lock(&enc_mutex);
-    while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
-    enc_buf = cuCache_data;
-    enc_handle = toVideo;
-    enc_online = (isOnline[toVideo] && videoPreview[toVideo]) ? 1 : 0;
-    enc_state = 1;
-    pthread_cond_signal(&enc_cond);
-    pthread_mutex_unlock(&enc_mutex);
-    return;
-  }
-
-  if(isJPG && toVideo<0) {
-    writeJPEG_GPU(cuCache_data, rows, cols, fname.c_str(), 100);
-    fmt::println("written to file {}", fname);
-    return;
-  }
-  myMemcpyD2H(cv_cache, cuCache_data, rows*cols*sizeof(col_rgb));
-  char color[3] = {-1,0,0};
-  if(label) putText(label, 0, rows-1, rows, cols, cv_cache, 1, color);
-  if(toVideo>=0) {
-    writeVideo = toVideo;
-    pthread_create(&vid_thread, nullptr, flushVideo_thread, this);
-  }else{
-    writePng(fname.c_str(), cv_cache, rows, cols, 8, 1);
-    fmt::println("written to file {}", fname);
-  }
-}
-void cuPlotter::plotComplex(complexFormat* cudaData, mode m, bool isFrequency, Real decay, const char* label,bool islog, bool isFlip, bool isColor, const char* caption){
-  if(vid_thread) {
-    pthread_join(vid_thread, nullptr);
-    vid_thread = 0;
-  }
-  bool isJPG = std::string(label).find(".jpg")!=std::string::npos;
-  if(isJPG) {
-    if(!cuCache_data) myCuMalloc(pixeltype, cuCache_data, rows*cols);
-    processComplex(cudaData, (pixeltype*)cuCache_data, m, isFrequency, decay, islog, isFlip);
-  } else {
-    processComplexData(cudaData,m,isFrequency,decay,islog,isFlip);
-  }
-  plot(label, isColor, caption);
-}
-void cuPlotter::plotFloat(Real* cudaData, mode m, bool isFrequency, Real decay, const char* label,bool islog, bool isFlip, bool isColor, const char* caption){
-  if(vid_thread) {
-    pthread_join(vid_thread, nullptr);
-    vid_thread = 0;
-  }
-  bool isJPG = std::string(label).find(".jpg")!=std::string::npos;
-  if(isJPG) {
-    if(!cuCache_data) myCuMalloc(pixeltype, cuCache_data, rows*cols);
-    processFloat(cudaData, (pixeltype*)cuCache_data, m, isFrequency, decay, islog, isFlip);
-  } else {
-    processFloatData(cudaData,m,isFrequency,decay,islog,isFlip);
-  }
-  plot(label, isColor, caption);
-}
 void cuPlotter::saveComplex(complexFormat* cudaData, const char* label){
   if(!cv_complex_data){
     myMalloc(Real, cv_complex_data, rows*cols*2);
@@ -277,46 +245,6 @@ void cuPlotter::saveFloat(Real* cudaData, const char* label){
   auto fname = (prefix + std::string(label)+".bin");
   fmt::println("written to file {}", fname.c_str());
   writeFloatImage(fname.c_str(), cv_float_data, rows, cols);
-}
-void cuPlotter::plot(const char* label, bool iscolor, const char* caption){
-  std::string fname = label;
-  if(fname.find(".")==std::string::npos) fname += iscolor ? ".jpg" : ".png";
-  if(iscolor){
-    if(vid_thread) {
-      pthread_join(vid_thread, nullptr);
-      vid_thread = 0;
-    }
-    bool isJPG = std::string(fname).find(".jpg")!=std::string::npos;
-    int n = rows*cols;
-    if(!cuRGB_data) myCuMalloc(uint8_t, cuRGB_data, 3*n);
-    initTurboLUT();
-    applyColorMapGPU((pixeltype*)cuCache_data, (uint8_t*)cuRGB_data);
-    if(!isJPG || caption || toVideo>=0) myMemcpyD2H(cv_cache, cuRGB_data, 3*n);
-    char color[3] = {-1,0,0};
-    if(caption) putText(caption, 0, rows-1, rows, cols, cv_cache, 1, color);
-    if(toVideo>=0) {
-      void* rgb = cuRGB_data ? cuRGB_data : cuCache_data;
-      startEncThread();
-      pthread_mutex_lock(&enc_mutex);
-      while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
-      enc_buf = rgb;
-      enc_handle = toVideo;
-      enc_online = (isOnline[toVideo] && videoPreview[toVideo]) ? 1 : 0;
-      enc_state = 1;
-      pthread_cond_signal(&enc_cond);
-      pthread_mutex_unlock(&enc_mutex);
-      return;
-    }
-    else if(std::string(fname).find(".png")!=std::string::npos)
-      writePng((prefix + fname).c_str(), cv_cache, rows, cols, 8, 1);
-    else if(std::string(fname).find(".jpg")!=std::string::npos)
-      writeJPEG_GPU(cuRGB_data, rows, cols, (prefix + fname).c_str(), 100);
-  }else{
-    pixeltype color = -1;
-    if(caption) putText(caption, 0, rows-1, rows, cols, cv_data, 0, &color);
-    writePng((prefix + fname).c_str(), cv_data, rows, cols, CCDBits, 0);
-  }
-  fmt::println("written to file {}", prefix + fname);
 }
 cuPlotter::~cuPlotter(){
   stopEncThread();

@@ -27,7 +27,7 @@ void spectImaging::saveHSI(const char* name, Real* support){
   plt.init(imrow,imcol);
   for (int i = 0; i < nlambda; i++) {
     if(support) multiply((complexFormat*)padding_cache, (complexFormat*)spectImages[i], support);
-    plt.plotComplexColor(padding_cache, 0, 1, (name + std::to_string(i)).c_str());  
+    plt.plotData(padding_cache, HSV, 0, 1, (name + std::to_string(i)).c_str(), 0, 0, 1, (name + std::to_string(i)).c_str());  
   }
   //plt.saveVideo(vid);
 }
@@ -106,9 +106,9 @@ void spectImaging::generateMWLPattern(Real* d_patternSum, bool debug, Real* mask
     if(debug && i == 0){
       resize_cuda_image(thisrow, thiscol);
       plt.init(thisrow, thiscol);
-      plt.plotComplexColor(amp, 0, 5, "object_mono", 1, 0);
+      plt.plotData(amp, HSV, 0, 5, "object_mono", 1, 0, 1, "object_mono");
       myFFTM(locplan[i], amp, amp);
-      plt.plotComplex(amp, MOD2, 1, spectra[i]/(thiscol*thisrow), "pattern_mono", 1, 0, 1);
+      plt.plotData(amp, MOD2, 1, spectra[i]/(thiscol*thisrow), "pattern_mono", 1, 0, 1, 0);
     }else
       myFFTM(locplan[i], amp, amp);
     cropinner(amp,camp,thisrow,thiscol, sqrt(spectra[i]/(thiscol*thisrow)));
@@ -119,7 +119,7 @@ void spectImaging::generateMWLPattern(Real* d_patternSum, bool debug, Real* mask
         extendToComplex((Real*)d_patternSum, camp);
         cudaConvertFO(camp);
         myIFFTM(locplan[i],camp, camp);
-        plt.plotComplexColor(camp, 1, 1./sqrt(pixCount), "hologram_mono", 1, 0);
+        plt.plotData(camp, HSV, 1, 1./sqrt(pixCount), "hologram_mono", 1, 0, 1, "hologram_mono");
       }
     }else{
       getMod2(d_pattern, camp);
@@ -149,7 +149,7 @@ void spectImaging::generateMWLRefPattern(Real* d_patternSum, bool debug){
     if(debug && i == 1){
       resize_cuda_image(thisrow, thiscol);
       plt.init(thisrow, thiscol);
-      plt.plotComplex(amp, MOD2, 1, spectra[i]/(thiscol*thisrow), "debug", 1, 0, 1);
+      plt.plotData(amp, MOD2, 1, spectra[i]/(thiscol*thisrow), "debug", 1, 0, 1, 0);
       exit(0);
     }
     cropinner(amp,camp,thisrow,thiscol, sqrt(spectra[i]/(thiscol*thisrow)));
@@ -209,7 +209,7 @@ void spectImaging::reconstructHSI(Real* d_patternSum, Real* mask){
   //--create mask to block quadratic term--
   myCuDMalloc(Real, acmask, row*column);
   createACmask(acmask, row, imrow, column, imcol);
-  plt.plotFloat(acmask, MOD, 1, 1, "acmask", 0, 0, 0);
+  plt.plotData(acmask, MOD, 1, 1, "acmask", 0, 0, 0, 0);
 
   myCuDMalloc(Real, residual, row*column);
   myCuDMalloc(complexFormat, autocorr, row*column);
@@ -235,7 +235,7 @@ void spectImaging::reconstructHSI(Real* d_patternSum, Real* mask){
     cudaConvertFO(autocorr);
     myIFFT(autocorr,autocorr);
     if(iter == niter-1){
-    plt.plotComplexColor(autocorr, 1, 1./sqrt(imrow*imcol/2), "residual_autocorr", 1);
+    plt.plotData(autocorr, HSV, 1, 1./sqrt(imrow*imcol/2), "residual_autocorr", 1, 0, 1, "residual_autocorr");
     }
     multiply(autocorr, autocorr, acmask);
     applyNorm(autocorr, 1./sqrt(row*column));
@@ -256,7 +256,7 @@ void spectImaging::reconstructHSI(Real* d_patternSum, Real* mask){
       multiply(Ritilder, step, Ritilder);
       applyNorm(Ritilder, normf*stepsize);
       myIFFT(Ritilder, Ritilder);
-      if(iter == niter-1) plt.plotComplexColor(Ritilder, 0, 1, "step", 1);
+      if(iter == niter-1) plt.plotData(Ritilder, HSV, 0, 1, "step", 1, 0, 1, "step");
       resize_cuda_image(imrow, imcol);
       crop(Ritilder, step, row, column);
       applyMask(step, mask);
@@ -284,7 +284,7 @@ void spectImaging::reconstructHSI(Real* d_patternSum, Real* mask){
   }
   resize_cuda_image(row, column);
   plt.init(row,column);
-  plt.plotFloat(residual, MOD, 0, 1, "residual", 1, 0, 1);
+  plt.plotData(residual, MOD, 0, 1, "residual", 1, 0, 1, 0);
   myCuFree(residual);
   myCuFree(autocorr);
   myCuFree(step);
@@ -316,7 +316,7 @@ void spectImaging::reconRefs(Real* d_patternSum){
   myCuDMalloc(complexFormat, reftmp, pixCount);
   Real kfactor = 0;
   Real stepsize = 1;
-  plt.plotFloat(d_patternSum, MOD, 0, 1, "target_pattern", 1, 0, 1);
+  plt.plotData(d_patternSum, MOD, 0, 1, "target_pattern", 1, 0, 1, 0);
   for(int niter = 0; niter < 200; niter++){
     generateMWLRefPattern(patternRecon);
     myMemcpyD2D(residual, d_patternSum, sz);
@@ -413,15 +413,15 @@ void spectImaging::reconRefs(Real* d_patternSum){
     expandRef((complexFormat*)(refs[i]), (complexFormat*)amp, d_maskMap, rows[i], cols[i], row, column);
     resize_cuda_image(row,column);
     crop(amp,camp,rows[i],cols[i]);
-    plt.plotComplex(camp, MOD2, 0, 1, (string("recon")+char(i+'0')).c_str(), 0, 0, 0);
-    plt.plotComplex(camp, PHASE, 0, 1, (string("reconphase")+char(i+'0')).c_str(), 0, 0, 0);
+    plt.plotData(camp, MOD2, 0, 1, (string("recon")+char(i+'0')).c_str(), 0, 0, 0, 0);
+    plt.plotData(camp, PHASE, 0, 1, (string("reconphase")+char(i+'0')).c_str(), 0, 0, 0, 0);
   }
 
   generateMWLRefPattern(patternRecon);
-  plt.plotFloat(patternRecon, MOD, 0, 1, "recon_pattern", 1, 0, 1);
+  plt.plotData(patternRecon, MOD, 0, 1, "recon_pattern", 1, 0, 1, 0);
   myMemcpyD2D(residual, d_patternSum, sz);
   addRemoveOE(residual, (Real*)patternRecon, -1);
-  plt.plotFloat(residual, MOD, 0, 1, "residual", 1, 0, 1);
+  plt.plotData(residual, MOD, 0, 1, "residual", 1, 0, 1, 0);
 
   myCuFree(patternRecon);
   myCuFree(residual);

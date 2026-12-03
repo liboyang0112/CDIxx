@@ -41,7 +41,7 @@ struct Image3 {
 Image3 readImage3(const char* name, void* (cmalloc)(size_t));
 // if `buffer` is non-null the image is converted into it; otherwise a new GPU
 // buffer is allocated. Returns the destination GPU buffer.
-Real *readImage(const char* name, int &row, int &col, void* buffer = 0);
+Real *readImage(const char* name, int &row, int &col, void* buffer = 0, int* type = 0);
 #endif
 
 #endif

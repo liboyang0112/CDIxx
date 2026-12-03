@@ -196,9 +196,9 @@ propagator prop;
 prop.lambda = lambda; prop.distance = D; prop.pixelsize = pixelsize;
 prop.row = N; prop.column = N;
 prop.angularSpectrumPropagate(d_pupil, d_straight);
-plt.plotComplexColor(d_straight, 0, 1, "straight_color");
+plt.plotData(d_straight, HSV, 0, 1, "straight_color", 0, 0, 1, "straight_color");
 prop.obliquePropagateFwd(d_pupil, d_oblique, theta);
-plt.plotComplexColor(d_oblique, 0, 1, "oblique_color");
+plt.plotData(d_oblique, HSV, 0, 1, "oblique_color", 0, 0, 1, "oblique_color");
 ```
 Example — the CDI setup (`src/post_gpu/cdi.cc`, `CDI::allocateMem`):
 ```cpp
@@ -281,26 +281,40 @@ myFree(img);
 with the same dimensions first.
 
 ### Mode enum
-`MOD2` (|amp|²), `MOD` (|amp|), `REAL`, `IMAG`, `PHASE` (in [−π, π]), `PHASERAD`.
+`MOD2` (|amp|²), `MOD` (|amp|), `REAL`, `IMAG`, `PHASE` (in [−π, π]),
+and the two color-wavefront modes `HSV` and `PUREHSV`.
 
-### Main plotting calls
-- `plt.plotComplex(complexFormat* data, mode m = MOD, bool isFrequency = 0,
-  Real decay = 1, const char* label = "default", bool islog = 0,
-  bool isFlip = 0, bool isColor = 0, const char* caption = 0)`
+### Main plotting call
+- `plt.plotData(Real* data, ...)` / `plt.plotData(complexFormat* data, ...)` —
+  the single plot entry point (replaces the old `plotComplex` / `plotFloat` /
+  `plotComplexColor`). The pointer type selects the data kind: a `Real*` buffer
+  or a `complexFormat*` field. Both overloads share:
+  ```
+  plt.plotData(data, mode m = MOD, bool isFrequency = 0, Real decay = 1, const char* label = "default", bool islog = 0, bool isFlip = 0, bool isColor = 0, const char* caption = 0)
+  ```
+  - `m` — which component to display (`MOD`, `MOD2`, `PHASE`, ...), or `HSV`
+    / `PUREHSV` for the color-wavefront schemes (below).
   - `isFrequency` — center the DC component before display (fftshift view).
   - `decay` — intensity scale/normalization factor.
-  - `label` — output file base name (`.png` appended unless color).
-  - `islog` — log-scale the intensity.
+  - `label` — output file base name (`.jpg` for color, `.png` for gray, unless
+    the label already carries an extension).
+  - `islog` — log-scale the intensity (applied **before** the color map).
   - `isFlip` — vertical flip.
-  - `isColor` — render with a color map instead of grayscale.
-- `plt.plotComplexColor(complexFormat* data, bool isFrequency = 0,
-  Real decay = 1, const char* label = "default", bool islog = 0,
-  bool isFlip = 0, bool phaseOnly = 0)`
-  - Color wavefront: hue encodes phase, brightness encodes |amp| (scaled by
-    `decay`, clamped to [0,1]). `phaseOnly` shows the phase as a full-saturation
-    color wheel. Output is `.jpg`. This is the go-to for visualizing a field.
-- `plt.plotFloat(Real* data, mode m, isFrequency, decay, label, islog, isFlip,
-  isColor, caption)` — like `plotComplex` for a real buffer.
+  - `isColor` — render with the turbo color map instead of grayscale. When set,
+    the colormap is fused into the compute kernel (one pass).
+  - `caption` — text overlay on the saved image.
+
+  The `HSV` mode is a color wavefront rendered directly from the complex field:
+  **hue = phase, saturation = |amp|**. The brightness (value) is amplitude-
+  blended so colored pixels keep a low gray floor (V·(1−S)) and stay rich
+  instead of washing to white. `decay` scales the intensity and `islog` log-
+  scales it (both applied before the mapping); the result is clamped to [0,1].
+  It is inherently color.
+
+  `PUREHSV` is the phase-only variant: same hue = phase, but **saturation is
+  forced to 1** (|amp| := 1), so the field is rendered as a full-saturation
+  color wheel and only the phase is visible. `decay` / `islog` are ignored. It
+  is inherently color.
 - `plt.saveComplex(complexFormat* data, label)` / `plt.saveFloat(Real* data,
   label)` — save raw data files.
 
@@ -310,17 +324,17 @@ with the same dimensions first.
 
 Example — color wavefronts (`util/obliqueDemo.cpp`):
 ```cpp
-plt.plotComplexColor(d_straight, 0, 1, "straight_color");
-plt.plotComplex(d_oblique, MOD, 0, 1, "oblique_intensity.png", 1, 0, 1);
+plt.plotData(d_straight, HSV, 0, 1, "straight_color", 0, 0, 1, "straight_color");
+plt.plotData(d_oblique, MOD, 0, 1, "oblique_intensity.png", 1, 0, 1, 0);
 ```
 Example — frequency-domain intensity (`src/post_gpu/cdi.cc`):
 ```cpp
-plt.plotComplex(patternWave, PHASE, 1, 1, "init_pattern_phase", 0);
+plt.plotData(patternWave, PHASE, 1, 1, "init_pattern_phase", 0, 0, 0, 0);
 ```
 Example — in-loop video frames (`src/post_gpu/cdi.cc`):
 ```cpp
 plt.toVideo = vidhandle;
-plt.plotComplexColor(cuda_gkp1, 0, sqrt(row*column), ("recon_intensity"+to_string(iter)).c_str(), 0, isFlip);
+plt.plotData(cuda_gkp1, HSV, 0, sqrt(row*column), ("recon_intensity"+to_string(iter)).c_str(), 0, isFlip, 1, 0);
 plt.toVideo = -1;
 ```
 
@@ -387,7 +401,7 @@ See `html/default/cdi.cfg` for a full annotated config file.
 Example — crop a centered region for display (`util/propagatorDemo.cpp`):
 ```cpp
 crop(d_propagatedwave, d_crop, rowi, coli, mid.x, mid.y);
-plt.plotComplexColor(d_crop, 0, 0.3, ("test_" + to_string(...)).c_str(), 0, 0);
+plt.plotData(d_crop, HSV, 0, 0.3, ("test_" + to_string(...)).c_str(), 0, 0, 1, 0);
 ```
 
 ## 13. Typical workflow
@@ -430,8 +444,8 @@ int main(){
   prop.angularSpectrumPropagate(d_in, d_out);
 
   // Plot the result as a color wavefront.
-  plt.plotComplexColor(d_out, 0, 1, "propagated_color");
-  plt.plotComplex(d_out, MOD, 0, 1, "propagated_intensity.png", 1, 0, 1);
+  plt.plotData(d_out, HSV, 0, 1, "propagated_color", 0, 0, 1, "propagated_color");
+  plt.plotData(d_out, MOD, 0, 1, "propagated_intensity.png", 1, 0, 1, 0);
 }
 ```
 

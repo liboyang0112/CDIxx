@@ -285,7 +285,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           resize_cuda_image(row_O,column_O);
           plt.init(row_O,column_O, outputDir);
           loop(i, nlambda)
-          plt.plotComplexColor(objectWave_t + i*row_O*column_O, 0, 1, ("inputObject" + to_string(i)).c_str());
+          plt.plotData(objectWave_t + i*row_O*column_O, HSV, 0, 1, ("inputObject" + to_string(i)).c_str(), 0, 0, 1, ("inputObject" + to_string(i)).c_str());
           //plt.plotPhase(objectWave_t, PHASERAD, 0, 1, "inputPhase");
           );
       Real* d_phase = 0;
@@ -299,7 +299,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       myCuFree(pupil_intensity);
       if(d_phase) myCuFree(d_phase);
       plt.init(row,column, outputDir);
-      plt.plotComplexColor(pupilpatternWave_t, 0, 1, "pupilWave", 0);
+      plt.plotData(pupilpatternWave_t, HSV, 0, 1, "pupilWave", 0, 0, 1, "pupilWave");
       //randommul(pupilpatternWave_t, devstates, M_PI/7);
       init_fft(row,column);
       fmt::println("Wavelengths:");
@@ -315,7 +315,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       applyNorm(pupilpatternWave_t, spectra[0]);
       propagate_pupil.lambda = lambdas[0]*lambda;
       propagate_pupil.angularSpectrumPropagate(pupilpatternWave_t, pupilpatternWave_t);
-      plt.plotComplexColor(pupilpatternWave_t, 0, 1./spectra[0], "probeWave", 0);
+      plt.plotData(pupilpatternWave_t, HSV, 0, 1./spectra[0], "probeWave", 0, 0, 1, "probeWave");
     }
     void initPosition(){
       unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
@@ -335,7 +335,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
     void createPattern(){
       if(useBS) {
         beamstop = createBeamStop(row,column,beamStopSize);
-        plt.plotFloat(beamstop, MOD, 1, 1,"beamstop", 0);
+        plt.plotData(beamstop, MOD, 1, 1, "beamstop", 0, 0, 0, 0);
       }
       myCuDMalloc(complexFormat, window, row*column);
       myCuMalloc(complexFormat, padded, row*column*lambdas[nlambda-1]*lambdas[nlambda-1]);
@@ -353,7 +353,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           multiply(esw, pupilpatternWave_t + row*column*il, window);
 
           if(i % 10 == 0)
-            verbose(5, plt.plotComplexColor(esw, 0, 1./spectra[i], ("ptycho_esw"+to_string(i) + "_" + to_string(il)).c_str()));
+            verbose(5, plt.plotData(esw, HSV, 0, 1./spectra[i], ("ptycho_esw"+to_string(i) + "_" + to_string(il)).c_str(), 0, 0, 1, ("ptycho_esw"+to_string(i) + "_" + to_string(il)).c_str()));
           int thisrow = row*lambdas[il];
           int thiscol = column*lambdas[il];
           resize_cuda_image(thisrow, thiscol);
@@ -378,14 +378,14 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         }
         cudaConvertFO(patterns[i]);
         if(i % 10 == 0){
-          verbose(5, plt.plotFloat(patterns[i], MOD, 0, 1, (common.Pattern+to_string(i)).c_str()));
-          verbose(4, plt.plotFloat(patterns[i], MOD, 0, 1, (common.Pattern+to_string(i)+"log").c_str(),1, 0, 1));
+          verbose(5, plt.plotData(patterns[i], MOD, 0, 1, (common.Pattern+to_string(i)).c_str(), 0, 0, 0, 0));
+          verbose(4, plt.plotData(patterns[i], MOD, 0, 1, (common.Pattern+to_string(i)+"log").c_str(), 1, 0, 1, 0));
         }
         plt.saveFloat(patterns[i], (common.Pattern+to_string(i)).c_str());
         if(i == 0) {
           extendToComplex(patterns[0],esw);
           myFFT(esw, esw);
-          plt.plotComplex(esw, MOD2, 1, 1./exposure/row/column, "autocorrelation", 1, 0, 1);
+          plt.plotData(esw, MOD2, 1, 1./exposure/row/column, "autocorrelation", 1, 0, 1, 0);
         }
         cudaConvertFO(patterns[i]);
         applyNorm(patterns[i], 1./exposure);
@@ -461,7 +461,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       int pos = findMaxIdx(S, n);
       if(pos != 0) {
         fmt::println("best position: {}", pos);
-        plt.plotFloat(S, REAL, 1, 1./62, "S", 0, 0, 1);
+        plt.plotData(S, REAL, 1, 1./62, "S", 0, 0, 1, 0);
       }
       myCuFree(O2);
       myCuFree(P2);
@@ -539,7 +539,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       }
       Real maxOverlap = findMax(probesum, row_O*column_O);
       resize_cuda_image(row_O,column_O);
-      plt_O.plotFloat(probesum, MOD, 0, 1./maxOverlap, "masksum", 0, 0, 1);
+      plt_O.plotData(probesum, MOD, 0, 1./maxOverlap, "masksum", 0, 0, 1, 0);
       bitMap(masksum, probesum, 0.5);
       Real redundancy = findSum(masksum, row_O*column_O);
       redundancy = (nscan*M_PI*pupilSize*pupilSize)/(4*redundancy);
@@ -633,7 +633,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           }
           // ------------- sum patterns and compare to detector data ----------------
           if((iter == nIter - 1) && i % 10 == 0){
-            verbose(1,plt.plotFloat(patternSum, MOD, 1, exposure/(row*column), ("ptycho_recon_pattern" + to_string(i)).c_str(), 1, 0, 1));
+            verbose(1,plt.plotData(patternSum, MOD, 1, exposure/(row*column), ("ptycho_recon_pattern" + to_string(i)).c_str(), 1, 0, 1, 0));
           }
           applyNorm(patternSum, norm*norm);
           addRemoveOE( tmp, patternSum, patterns[i], -1);
@@ -741,14 +741,14 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
               propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWaves[il], pupilpatternWaves[il]);
               if(saveVideoEveryIter && iter%saveVideoEveryIter == 0 && il == 0){
                 plt.toVideo = vidhandle_pupil;
-                plt.plotComplexColor(pupilpatternWaves[il], 0, 0.9/sqrt(probeMax[il]), ("recon_pupil"+to_string(iter)+"_"+to_string(il)).c_str(), 0, isFlip);
+                plt.plotData(pupilpatternWaves[il], HSV, 0, 0.9/sqrt(probeMax[il]), ("recon_pupil"+to_string(iter)+"_"+to_string(il)).c_str(), 0, isFlip, 1, ("recon_pupil"+to_string(iter)+"_"+to_string(il)).c_str());
                 plt.toVideo = -1;
               }
             }
             if(dozernike){
               loop(il, nlambda){
                 if(iter == zernikeIter - 1 || (iter <zernikeIter && iter == nIter-1)) {
-                  plt.plotComplexColor(pupilpatternWaves[il], 0, 0.9/sqrt(probeMax[il]), ("recon_pupil_b4_proj"+to_string(il)).c_str());
+                  plt.plotData(pupilpatternWaves[il], HSV, 0, 0.9/sqrt(probeMax[il]), ("recon_pupil_b4_proj"+to_string(il)).c_str(), 0, 0, 1, ("recon_pupil_b4_proj"+to_string(il)).c_str());
                 }
                 resize_cuda_image(widths[il], widths[il]);
                 crop((complexFormat*)pupilpatternWaves[il], zernikeCrop, row, column);
@@ -761,7 +761,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
                 resize_cuda_image(row, column);
                 pad(zernikeCrop, pupilpatternWaves[il], widths[il], widths[il]);
                 if(iter == zernikeIter - 1 || (iter <zernikeIter && iter == nIter-1)) {
-                  plt.plotComplexColor(pupilpatternWaves[il], 0, 0.9/sqrt(probeMax[il]), ("recon_pupil_proj"+to_string(il)).c_str());
+                  plt.plotData(pupilpatternWaves[il], HSV, 0, 0.9/sqrt(probeMax[il]), ("recon_pupil_proj"+to_string(il)).c_str(), 0, 0, 1, ("recon_pupil_proj"+to_string(il)).c_str());
                 }
               }else{
                 applyMask(pupilpatternWaves[il], pupilSupport + il*row*column);
@@ -809,27 +809,27 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         if(saveVideoEveryIter && iter%saveVideoEveryIter == 0){
           resize_cuda_image(row_O, column_O);
           plt_O.toVideo = vidhandle_O;
-          plt_O.plotComplexColor(objectWaves[10], 0, sqrt(nlambda), ("recon_object"+to_string(iter)).c_str(), 0, isFlip);
+          plt_O.plotData(objectWaves[10], HSV, 0, sqrt(nlambda), ("recon_object"+to_string(iter)).c_str(), 0, isFlip, 1, ("recon_object"+to_string(iter)).c_str());
           plt_O.toVideo = -1;
           resize_cuda_image(row, column);
           plt.toVideo = vidhandle_probe;
-          plt.plotComplexColor(pupilpatternWaves[0], 0, sqrt(nlambda), ("recon_probe"+to_string(iter)).c_str(), 0, isFlip);
+          plt.plotData(pupilpatternWaves[0], HSV, 0, sqrt(nlambda), ("recon_probe"+to_string(iter)).c_str(), 0, isFlip, 1, ("recon_probe"+to_string(iter)).c_str());
           plt.toVideo = -1;
         }
         if(iter == positionUpdateIter && verbose > 5){
           resize_cuda_image(row_O,column_O);
-          plt_O.plotComplex(objectWave, MOD2, 0, 1, "ptycho_b4position", 0);
-          plt_O.plotComplex(objectWave, PHASE, 0, 1, "ptycho_b4positionphase", 0);
+          plt_O.plotData(objectWave, MOD2, 0, 1, "ptycho_b4position", 0, 0, 0, 0);
+          plt_O.plotData(objectWave, PHASE, 0, 1, "ptycho_b4positionphase", 0, 0, 0, 0);
           resize_cuda_image(row,column);
         }
         }
         resize_cuda_image(row,column);
         loop(il, nlambda){
-          plt.plotComplexColor(pupilpatternWaves[il], 0, sqrt(nlambda), ("ptycho_probe_afterIter_" + to_string(il)).c_str(), 1);
+          plt.plotData(pupilpatternWaves[il], HSV, 0, sqrt(nlambda), ("ptycho_probe_afterIter_" + to_string(il)).c_str(), 1, 0, 1, ("ptycho_probe_afterIter_" + to_string(il)).c_str());
           propagate_pupil.pixelsize = resolution*lambdas[il];
           propagate_pupil.lambda = lambdas[il]*lambda;
           propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWaves[il], pupilpatternWaves[il]);
-          plt.plotComplexColor(pupilpatternWaves[il], 0, sqrt(nlambda), ("recon_pupil_" + to_string(il)).c_str());
+          plt.plotData(pupilpatternWaves[il], HSV, 0, sqrt(nlambda), ("recon_pupil_" + to_string(il)).c_str(), 0, 0, 1, ("recon_pupil_" + to_string(il)).c_str());
         }
         if(verbose>=3){
           for(int i = 0 ; i < nscan; i++){
@@ -862,7 +862,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           complexFormat sum = findSum(cropped);
           sum /= hypot(crealf(sum), cimagf(sum));
           multiplyConj(cropped, cropped, sum);
-          plt.plotComplexColor(cropped, 0, sqrt(nlambda), ("ptycho_afterIterwave" + to_string(il)).c_str());
+          plt.plotData(cropped, HSV, 0, sqrt(nlambda), ("ptycho_afterIterwave" + to_string(il)).c_str(), 0, 0, 1, ("ptycho_afterIterwave" + to_string(il)).c_str());
           myCuFree(cropped);
           myCuFree(angle);
         }
@@ -888,7 +888,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         cudaConvertFO(patterns[i]);
         applyNorm(patterns[i], 1./exposure);
         if(i % 10 == 0)
-          verbose(3, plt.plotFloat(patterns[i], MOD, 1, exposure, ("input"+string(common.Pattern)+to_string(i)).c_str(), 1,0,1));
+          verbose(3, plt.plotData(patterns[i], MOD, 1, exposure, ("input"+string(common.Pattern)+to_string(i)).c_str(), 1, 0, 1, 0));
       }
       fmt::println("Created pattern data");
     }

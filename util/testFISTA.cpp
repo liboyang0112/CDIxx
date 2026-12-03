@@ -14,7 +14,7 @@ int main(int argc, char** argv )
   setups.init();
   setups.prepareIter();
   FISTA(setups.patternData,setups.patternData, 0.003, 100, 0);
-  plt.plotFloat(setups.patternData, MOD, 1, setups.exposure, "test",1);
+  plt.plotData(setups.patternData, MOD, 1, setups.exposure, "test", 1, 0, 0, 0);
   return 0;
 }
 
