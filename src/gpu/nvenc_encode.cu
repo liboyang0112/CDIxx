@@ -11,7 +11,6 @@
 
 #define NUM_IN_BUF  4
 #define NUM_OUT_BUF 4
-#define MAX_NAL_SIZE (8 * 1024 * 1024)
 
 // Convert packed RGB (3 B/px) → ABGR (4 B/px)
 // ABGR on little-endian: 32-bit word = A<<24|B<<16|G<<8|R
@@ -39,8 +38,6 @@ struct NvencCtx {
   uint8_t* d_in[NUM_IN_BUF];
   NV_ENC_INPUT_PTR d_inp[NUM_IN_BUF];
   NV_ENC_OUTPUT_PTR d_out[NUM_OUT_BUF];
-  uint8_t* out_buf;
-  uint32_t out_size;
 };
 
 static void nvencCheck(NVENCSTATUS st, const char* msg, NvencCtx* ctx) {
@@ -145,12 +142,10 @@ void* nvencCreate(int width, int height, int fps) {
     ctx->d_out[i] = cb.bitstreamBuffer;
   }
 
-  ctx->out_buf = (uint8_t*)malloc(MAX_NAL_SIZE);
-  ctx->out_size = 0;
   return ctx;
 }
 
-int nvencEncode(void* handle, const uint8_t* d_rgb, const uint8_t** out_nal, uint32_t* out_size) {
+int nvencEncode(void* handle, const uint8_t* d_rgb, uint8_t* dest, uint32_t* out_size) {
   NvencCtx* ctx = (NvencCtx*)handle;
   if (!ctx) return -1;
 
@@ -191,11 +186,11 @@ int nvencEncode(void* handle, const uint8_t* d_rgb, const uint8_t** out_nal, uin
     return -1;
   }
 
-  if (lb.bitstreamSizeInBytes > 0 && lb.bitstreamSizeInBytes < MAX_NAL_SIZE) {
-    memcpy(ctx->out_buf, lb.bitstreamBufferPtr, lb.bitstreamSizeInBytes);
-    ctx->out_size = lb.bitstreamSizeInBytes;
+  if (lb.bitstreamSizeInBytes > 0) {
+    memcpy(dest, lb.bitstreamBufferPtr, lb.bitstreamSizeInBytes);
+    *out_size = lb.bitstreamSizeInBytes;
   } else {
-    ctx->out_size = 0;
+    *out_size = 0;
   }
 
   ctx->nvenc.nvEncUnlockBitstream(ctx->encoder, ctx->d_out[ctx->frame_idx % NUM_OUT_BUF]);
@@ -203,9 +198,6 @@ int nvencEncode(void* handle, const uint8_t* d_rgb, const uint8_t** out_nal, uin
   ctx->inBuf = (buf + 1) % NUM_IN_BUF;
   ctx->frame_idx++;
   ctx->ts_us += ctx->frame_us;
-
-  *out_nal = ctx->out_buf;
-  *out_size = ctx->out_size;
   return 0;
 }
 
@@ -219,6 +211,5 @@ void nvencDestroy(void* handle) {
   for (int i = 0; i < NUM_IN_BUF; i++)
     cudaFree(ctx->d_in[i]);
   ctx->nvenc.nvEncDestroyEncoder(ctx->encoder);
-  free(ctx->out_buf);
   free(ctx);
 }

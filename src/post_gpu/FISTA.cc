@@ -126,15 +126,17 @@ void FISTA_step(complexFormat* b, complexFormat* output, Real lambda, void (appl
   partialy( output, qij);
   diffMax( pij, qij);
   calcLpq( lpq, pij, qij);
-  add( output, b, lpq, -lambda);
-  if(applyC) applyC(output, output);
+  if(replaceout){
+    add( b, lpq, -lambda);
+    if(applyC) applyC(b, b);
+    myCuFree(output);
+  }else{
+    add( output, b, lpq, -lambda);
+    if(applyC) applyC(output, output);
+  }
   myCuFree(pij);
   myCuFree(qij);
   myCuFree(lpq);
-  if(replaceout){
-    myMemcpyD2D(b, output, sz);
-    myCuFree(output);
-  }
 };
 void FISTA_1D_step(complexFormat* b, complexFormat* output, Real lambda, size_t sz){
   if(sz == 0) sz = memMngr.getSize(b);

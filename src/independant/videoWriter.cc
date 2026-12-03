@@ -16,15 +16,17 @@ extern "C" {
 }
 // NVENC encoder (from nvenc_encode.cu in libcudaLib.so)
 extern void* nvencCreate(int width, int height, int fps);
-extern int   nvencEncode(void* ctx, const uint8_t* d_rgb, const uint8_t** out_nal, uint32_t* out_size);
+extern int   nvencEncode(void* ctx, const uint8_t* d_rgb, uint8_t* dest, uint32_t* out_size);
 extern void  nvencDestroy(void* ctx);
+
+#define MAX_NAL_SIZE (8 * 1024 * 1024)
 
 #define TIMESCALE 90000
 
 struct video {
   // NVENC
   void* encoder;
-  const uint8_t* last_nal;
+  uint8_t* nal_buf;
   int last_nal_size;
 
   // MP4 muxer
@@ -133,7 +135,7 @@ void* createVideo(const char* filepath, int row, int col, int fps, const char* u
   }
 
   v->pkt = av_packet_alloc();
-  v->last_nal = NULL;
+  v->nal_buf = (uint8_t*)malloc(MAX_NAL_SIZE);
   v->last_nal_size = 0;
 
   fmt::println("Video writer: NVENC HEVC {}x{} @ {} fps → {}", col, row, fps, filepath);
@@ -143,21 +145,19 @@ void* createVideo(const char* filepath, int row, int col, int fps, const char* u
 void flushVideo(void* ptr, const void* d_rgb) {
   struct video* v = (struct video*)ptr;
 
-  const uint8_t* nal;
   uint32_t nal_size;
-  if (nvencEncode(v->encoder, (const uint8_t*)d_rgb, &nal, &nal_size) < 0)
+  if (nvencEncode(v->encoder, (const uint8_t*)d_rgb, v->nal_buf, &nal_size) < 0)
     return;
   if (nal_size == 0) return;
 
-  v->last_nal = nal;
   v->last_nal_size = (int)nal_size;
 }
 
 void videoWriteNal(void* ptr) {
   struct video* v = (struct video*)ptr;
-  if (!v->last_nal || v->last_nal_size <= 0) return;
+  if (v->last_nal_size <= 0) return;
 
-  const uint8_t* nal = v->last_nal;
+  const uint8_t* nal = v->nal_buf;
   int nal_size = v->last_nal_size;
 
   // First frame: init muxer
@@ -171,14 +171,11 @@ void videoWriteNal(void* ptr) {
     if (avformat_write_header(v->format, nullptr) < 0) return;
   }
 
-  // Write packet
-  AVBufferRef* buf = av_buffer_alloc(nal_size);
-  if (!buf) return;
-  memcpy(buf->data, nal, nal_size);
+  // Write packet (data in v->nal_buf, owned by us)
   av_packet_unref(v->pkt);
-  v->pkt->data = buf->data;
+  v->pkt->data = (uint8_t*)nal;
   v->pkt->size = nal_size;
-  v->pkt->buf = buf;
+  v->pkt->buf = NULL;
   v->pkt->pts = v->pkt->dts = v->frame_count * v->frame_duration;
   v->pkt->duration = v->frame_duration;
   v->pkt->stream_index = 0;
@@ -193,7 +190,7 @@ void videoWriteNal(void* ptr) {
 const uint8_t* videoGetNal(void* ptr, int* size) {
   struct video* v = (struct video*)ptr;
   *size = v->last_nal_size;
-  return v->last_nal;
+  return v->nal_buf;
 }
 
 void saveVideo(void* ptr) {
@@ -209,6 +206,7 @@ void saveVideo(void* ptr) {
   if (v->pkt) av_packet_free(&v->pkt);
   if (v->codecpar) avcodec_parameters_free(&v->codecpar);
   nvencDestroy(v->encoder);
+  free(v->nal_buf);
   free(v);
   fmt::println("Video saved ({} frames)", (int)v->frame_count);
 }

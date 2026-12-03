@@ -307,7 +307,7 @@ void setThreshold(Real val){
 cuFunc(ccdRecord, (uint16_t* data, Real* wave, int noiseLevel, void* state, Real exposure),
     (data,wave,noiseLevel,state,exposure),{
     cuda1Idx()
-    int dataint = curand_poisson(&((curandStateMRG32k3a*)state)[index], noiseLevel + vars.rcolor*wave[index]*exposure);
+    int dataint = curand_poisson(&((curandStatePhilox4_32_10*)state)[index], noiseLevel + vars.rcolor*wave[index]*exposure);
     if(dataint >= vars.rcolor) dataint = vars.rcolor-1;
     data[index] = dataint-noiseLevel;
     });
@@ -315,7 +315,7 @@ cuFunc(ccdRecord,(uint16_t* data, complexFormat* wave, int noiseLevel, void* sta
     (data,wave,noiseLevel,state,exposure),{
     cuda1Idx()
     cuComplex tmp = wave[index];
-    int dataint = curand_poisson(&((curandStateMRG32k3a*)state)[index], noiseLevel + vars.rcolor*(tmp.x*tmp.x+tmp.y*tmp.y)*exposure);
+    int dataint = curand_poisson(&((curandStatePhilox4_32_10*)state)[index], noiseLevel + vars.rcolor*(tmp.x*tmp.x+tmp.y*tmp.y)*exposure);
     if(dataint >= vars.rcolor) dataint = vars.rcolor-1;
     data[index] = dataint-noiseLevel;
     });
@@ -323,7 +323,7 @@ cuFunc(ccdRecord, (Real* data, Real* wave, int noiseLevel, void* state, Real exp
     (data,wave,noiseLevel,state,exposure, rcolor),{
     cuda1Idx()
     if(rcolor == 0) rcolor = vars.rcolor;
-    int dataint = curand_poisson((curandStateMRG32k3a*)state + index, noiseLevel + rcolor*wave[index]*exposure);
+    int dataint = curand_poisson((curandStatePhilox4_32_10*)state + index, noiseLevel + rcolor*wave[index]*exposure);
     if(dataint >= rcolor) dataint = rcolor-1;
     data[index] = Real(dataint-noiseLevel)/rcolor;
     });
@@ -331,7 +331,7 @@ cuFunc(ccdRecord,(Real* data, complexFormat* wave, int noiseLevel, void* state, 
     (data,wave,noiseLevel,state,exposure),{
     cuda1Idx()
     cuComplex tmp = wave[index];
-    int dataint = curand_poisson(&((curandStateMRG32k3a*)state)[index], noiseLevel + vars.rcolor*(tmp.x*tmp.x+tmp.y*tmp.y)*exposure);
+    int dataint = curand_poisson(&((curandStatePhilox4_32_10*)state)[index], noiseLevel + vars.rcolor*(tmp.x*tmp.x+tmp.y*tmp.y)*exposure);
     if(dataint >= vars.rcolor) dataint = vars.rcolor-1;
     data[index] = Real(dataint-noiseLevel)/vars.rcolor;
     });
@@ -339,7 +339,7 @@ cuFunc(ccdRecord,(complexFormat* data, complexFormat* wave, int noiseLevel, void
     (data,wave,noiseLevel,state,exposure),{
     cuda1Idx()
     cuComplex tmp = wave[index];
-    int dataint = curand_poisson(&((curandStateMRG32k3a*)state)[index], noiseLevel + vars.rcolor*(tmp.x*tmp.x+tmp.y*tmp.y)*exposure);
+    int dataint = curand_poisson(&((curandStatePhilox4_32_10*)state)[index], noiseLevel + vars.rcolor*(tmp.x*tmp.x+tmp.y*tmp.y)*exposure);
     if(dataint >= vars.rcolor) dataint = vars.rcolor-1;
     data[index].x = Real(dataint-noiseLevel)/vars.rcolor;
     data[index].y = 0;
@@ -348,13 +348,13 @@ cuFunc(applyPoissonNoise,(Real* wave, Real noiseLevel, void* state, Real scale),
     (wave,noiseLevel,state,scale),{
     cuda1Idx()
     if(scale==0) scale = vars.scale;
-    wave[index]+=scale*(curand_poisson(&((curandStateMRG32k3a*)state)[index], noiseLevel)-noiseLevel)/vars.rcolor;
+    wave[index]+=scale*(curand_poisson(&((curandStatePhilox4_32_10*)state)[index], noiseLevel)-noiseLevel)/vars.rcolor;
     })
 cuFunc(applyPoissonNoise_WO,(Real* wave, Real noiseLevel, void* state, Real scale),
     (wave,noiseLevel,state,scale),{
     cuda1Idx()
     if(scale==0) scale = vars.scale;
-    wave[index]=scale*(int(wave[index]*vars.rcolor/scale) + curand_poisson(&((curandStateMRG32k3a*)state)[index], noiseLevel)-noiseLevel)/vars.rcolor;
+    wave[index]=scale*(int(wave[index]*vars.rcolor/scale) + curand_poisson(&((curandStatePhilox4_32_10*)state)[index], noiseLevel)-noiseLevel)/vars.rcolor;
     })
 
 cuFunc(bitMap,(Real* store, complexFormat* amp, Real threshold),(store,amp, threshold),{
@@ -546,7 +546,7 @@ cuFunc(applyRandomPhase,(complexFormat* wave, Real* beamstop, void* state),
     }
     else{
     Real mod = cuCabsf(wave[index]);
-    Real randphase = (curand_uniform((curandStateMRG32k3a*)state+index)>0.5)*M_PI;
+    Real randphase = (curand_uniform((curandStatePhilox4_32_10*)state+index)>0.5)*M_PI;
     Real c,s;
     sincosf(randphase, &s, &c);
     tmp.x = mod*c;

@@ -79,7 +79,7 @@ size_t getGPUFreeMem(){
   return freeBytes >> 20;
 }
 void* newRand(size_t sz){
-  return memMngr.borrowCache(sz * sizeof(curandStateMRG32k3a));
+  return memMngr.borrowCache(sz * sizeof(curandStatePhilox4_32_10));
 }
 
 void gpuerr(){
@@ -822,13 +822,13 @@ cuFunc(createWaveFront,(Real* d_intensity, Real* d_phase, complexFormat* objectW
 
 cuFunc(initRand,(void* state, unsigned long long seed),(state,seed),{
     cuda1Idx()
-    curand_init(seed,index,0,(curandStateMRG32k3a*)state+index);
+    curand_init(seed,index,0,(curandStatePhilox4_32_10*)state+index);
     })
 
 cuFunc(randMask,(char* mask, void* state, Real ratio),
     (mask, state, ratio),{
     cuda1Idx()
-    mask[index]=curand_uniform((curandStateMRG32k3a*)state+index)>ratio;
+    mask[index]=curand_uniform((curandStatePhilox4_32_10*)state+index)>ratio;
     })
 
 void getMod(Real* mod, complexFormat* amp){
@@ -909,7 +909,7 @@ cuFunc(applyModAbs,(complexFormat* source, Real* target, void* state),(source, t
     if(rat > 0) rat = sqrtf(rat);
     else rat = 0;
     if(mod==0) {
-    Real randphase = state?curand_uniform((curandStateMRG32k3a*)state + index)*2*M_PI:0;
+    Real randphase = state?curand_uniform((curandStatePhilox4_32_10*)state + index)*2*M_PI:0;
     source[index] = make_polar(rat, randphase);
     return;
     }
@@ -927,7 +927,7 @@ cuFunc(applyModAbsinner,(complexFormat* source, Real* target,  int row, int col,
     if(rat > 0) rat = sqrtf(rat);
     else rat = 0;
     if(mod==0) {
-    Real randphase = state?curand_uniform((curandStateMRG32k3a*)state+index)*2*M_PI:0;
+    Real randphase = state?curand_uniform((curandStatePhilox4_32_10*)state+index)*2*M_PI:0;
     source[index] = make_polar(rat, randphase);
     return;
     }
@@ -1438,7 +1438,7 @@ cuFunc(ssimMap,(Real* mu1, Real* mu2, Real* sigma1sq, Real* sigma2sq, Real* sigm
 cuFuncTemplate(randZero,(T* src, T* dest, void* state, Real ratio, char step),(src, dest, state, ratio, step),{
     cudaIdx()
     if(x % step != 0 || y % step != 0) return;
-    bool isoff = curand_uniform((curandStateMRG32k3a*)state+index)>ratio;
+    bool isoff = curand_uniform((curandStatePhilox4_32_10*)state+index)>ratio;
     int tidx;
     for (int i = 0; i < step; i++) {
     for (int j = 0 ; j < step; j++) {

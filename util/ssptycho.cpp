@@ -432,9 +432,10 @@ class ssptycho : public readConfig{
         }
         if(1){
           if(iter < 1000){
-            FISTA(objectWave, objectWave, 0.2*sqrt(I2), 1, NULL);
+            FISTA_step(objectWave, objectWave, 0.2*sqrt(I2), NULL);
+            //FISTA(objectWave, objectWave, 0.2*sqrt(I2), 1, NULL);
           }else
-            FISTA(objectWave, objectWave, 0.05*sqrt(I2), 1, NULL);
+            FISTA_step(objectWave, objectWave, 0.05*sqrt(I2), NULL);
         //FISTA_step(objectWave, objectWave, 0.02, NULL);
         //L2_step(objectWave, objectWave, 0.1, NULL);
         }

@@ -144,7 +144,7 @@ cuFunc(applyModAbsxrange,(complexFormat* source, Real* target, void* state, int 
     }
     if(abs(mod)<1e-5) {
       if(rat > 1e-3) {
-        Real randphase = state?curand_uniform((curandStateMRG32k3a*)state + index)*2*M_PI:0;
+        Real randphase = state?curand_uniform((curandStatePhilox4_32_10*)state + index)*2*M_PI:0;
         Real c, s;
         sincosf(randphase, &s, &c);
         source[index].x = rat*c;

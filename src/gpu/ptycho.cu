@@ -114,13 +114,13 @@ cuFunc(updateObjectStepAndProbeStep,(complexFormat* object, complexFormat* probe
 
 cuFunc(random,(complexFormat* object, void* state),(object, state),{
   cuda1Idx()
-  sincosf(curand_uniform(&((curandStateMRG32k3a*)state)[index])*2*M_PI, &object[index].y, &object[index].x);
+  sincosf(curand_uniform(&((curandStatePhilox4_32_10*)state)[index])*2*M_PI, &object[index].y, &object[index].x);
 })
 
 cuFunc(randommul,(complexFormat* object, void* state, Real phase),(object, state, phase),{
   cuda1Idx()
   cuComplex tmp;
-  sincosf(curand_normal(&((curandStateMRG32k3a*)state)[index])*phase, &tmp.y, &tmp.x);
+  sincosf(curand_normal(&((curandStatePhilox4_32_10*)state)[index])*phase, &tmp.y, &tmp.x);
   object[index] = cuCmulf(tmp, object[index]);
 })
 
