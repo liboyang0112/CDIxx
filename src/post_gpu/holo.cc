@@ -99,9 +99,7 @@ void holo::simulate(){
     resize_cuda_image(row, column);
   }
   if(!runSim || simCCDbit) {
-    Real* intensity = readImage(pupil.Pattern, row, column);
-    myMemcpyH2D(patternData_holo, intensity, memMngr.getSize(patternData_holo));
-    myFree(intensity);
+    readImage(pupil.Pattern, row, column, patternData_holo);
     applyNorm( patternData_holo, 1./exposurepupil);
     cudaConvertFO( patternData_holo);
   }

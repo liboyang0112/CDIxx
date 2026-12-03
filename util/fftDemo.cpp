@@ -15,10 +15,7 @@ int main(int argc, char** argv )
   int oversampling = 3;
 
   int row, col;
-  Real* img = readImage(argv[1], row, col);  //read the image to memory
-  myCuDMalloc(Real, d_intensity, row*col); //allocate GPU memory
-  myMemcpyH2D(d_intensity, img, row*col*sizeof(Real)); //copy the image from memory to GPU memory
-  myFree(img); //the image on memory is not needed later, therefore we recycled it here.
+  Real* d_intensity = readImage(argv[1], row, col);  //read the image to GPU memory
   myCuDMalloc(complexFormat, d_amp, row*col*sq(oversampling)) //allocate the memory on GPU for complex amplitude, oversampled by oversamplingxoversampling
 
   resize_cuda_image(row*oversampling, col*oversampling);  //tell cuda to process the image of this size

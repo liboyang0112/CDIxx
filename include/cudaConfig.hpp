@@ -28,6 +28,8 @@ void clearCuMem(void*, size_t);
 void setThreshold(Real);
 void gpuerr();
 size_t getGPUFreeMem();
+// convert a raw int8/int16 buffer (1 or 3 channels) to Real in [0,1] on GPU
+void gpuConvertRawInt(const void* d_raw, Real* d_out, int n, int nchann, int type);
 
 class cuMemManager : public memManager{
   void c_malloc(void*& ptr, size_t sz);
@@ -253,6 +255,10 @@ __device__ __host__
 void createPlaneWave(complexFormat* out, Real peakX, Real peakY, Real amp);
 void initTurboLUT();
 void applyColorMapGPU(const pixeltype* input, uint8_t* rgb);
+void grayToRGB(const pixeltype* input, uint8_t* rgb);
+// GPU RGB(3-byte) -> RGBA(4-byte) and Vulkan OPAQUE_FD import (defined in the GPU lib)
+void rgbToRGBA(const uint8_t* rgb, uint8_t* rgba);
+int  importVulkanFd(int fd, size_t size, void** dPtr);
 extern "C" int writeJPEG_GPU(void* d_rgb, int height, int width, const char* fname, int quality);
 extern "C" int encodeJPEG_GPU_toMem(void* d_rgb, int height, int width, int quality,
                                     unsigned char** out_data, size_t* out_size);

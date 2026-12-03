@@ -16,10 +16,6 @@ int main(){
   for(int i = 0; i < ncomp; i++){
     shift[i] = step_size*ncomp;
   }
-  Real* image;
-  if(runSim) {
-    image = readImage("einstein.png", rows, cols);
-  }
   int colsc = cols+(ncomp-1)*step_size;
   int sz = rows*cols*sizeof(Real);
   myDMalloc(Real*, comps, ncomp);
@@ -34,7 +30,7 @@ int main(){
   initRand(devstate, 0);
   if(runSim){
     randMask(mask,devstate,.3);
-    myMemcpyH2D(comps[0], image, sz);
+    readImage("einstein.png", rows, cols, comps[0]);
     applyMask(comps[0], mask);
     plt.init(rows, cols);
     plt.plotFloat(comps[0], MOD, 0, 1, "masked", 0, 0, 0);

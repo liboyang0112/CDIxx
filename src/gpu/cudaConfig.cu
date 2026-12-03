@@ -1571,3 +1571,9 @@ cuFunc(applyColorMapGPU, (const pixeltype* input, uint8_t* rgb), (input, rgb), {
     rgb[index*3+1] = d_turboLUT[idx*3+1];
     rgb[index*3+2] = d_turboLUT[idx*3+2];
     })
+
+cuFunc(grayToRGB, (const pixeltype* input, uint8_t* rgb), (input, rgb), {
+    cuda1Idx()
+    uint8_t g = (input[index] >> 8) & 0xFF;
+    rgb[index*3] = rgb[index*3+1] = rgb[index*3+2] = g;
+    })

@@ -51,9 +51,7 @@ int main(int argc, char** argv){
     else {
       training = 0;
       intensity = readImage(cdi.common.Intensity, objrow, objcol);
-      myCuMalloc(Real, d_input, objrow*objcol);
-      myMemcpyH2D(d_input, intensity, objrow*objcol*sizeof(Real));
-      myFree(intensity);
+      d_input = intensity;
       objrow *= cdi.oversampling;
       objcol *= cdi.oversampling;
       myCuMalloc(Real, d_obj, objrow*objcol);
@@ -156,17 +154,15 @@ int main(int argc, char** argv){
         plt.plotComplex(d_solved, REAL, 0, 1, ("singlelog"+to_string(j)).c_str(), 1, 0, 1);
       }
     }else{
-      myMemcpyH2D(d_patternSum, intensity, objrow*objcol*sizeof(Real));
-      myFree(intensity);
+      myCuFree(d_patternSum);
+      d_patternSum = intensity;  // use the readImage buffer directly (no D2D)
       if(cdi.solveSpectrum){
         mwl.resetSpectra();
         int tmprow, tmpcol;
         intensity = readImage(cdi.pupil.Pattern, tmprow, tmpcol);
-        myMemcpyH2D(d_solved, intensity, tmprow*tmpcol*sizeof(Real));
-        if(tmprow > objrow) crop((Real*)d_solved, realcache, tmprow, tmpcol);
-        else pad((Real*)d_solved, realcache, tmprow,tmpcol);
+        if(tmprow > objrow) crop(intensity, realcache, tmprow, tmpcol);
+        else pad(intensity, realcache, tmprow, tmpcol);
         extendToComplex(realcache, d_solved);
-        myFree(intensity);
       }
       plt.plotFloat(d_patternSum, MOD, 0, 1, ("mergedlog"+to_string(j)).c_str(), 1, 0, 1);
       plt.plotFloat(d_patternSum, MOD, 0, 1, ("merged"+to_string(j)).c_str(), 0);

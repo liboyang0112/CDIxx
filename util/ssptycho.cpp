@@ -100,7 +100,7 @@ class ssptycho : public readConfig{
       for(int i = 0; i < nPeaks; i++) totalE += energies[i];
       for(int i = 0; i < nPeaks; i++){
         peakEnergies[i] = sqrt(energies[i]/totalE);
-        fmt::print("peak {} = {:f}", i, energies[i]);
+        fmt::println("peak {} = {:f}", i, energies[i]);
       }
 
       // Zero-init, then sum plane waves for each peak
@@ -173,18 +173,16 @@ class ssptycho : public readConfig{
       complexFormat* h_pupil = (complexFormat*)readImage(pupil.Intensity, r_img, c_img);
       if(r_img != row || c_img != column){
         fmt::println("Warning: image.bin size ({}x{}) does not match expected size ({}x{})", r_img, c_img, row, column);
-        myCuDMalloc(complexFormat, d_pupil, r_img*c_img);
-        myMemcpyH2D(d_pupil, h_pupil, sz*2);
         if(r_img > row){
-          crop(d_pupil, pupilpatternWave_t, r_img, c_img);
+          crop(h_pupil, pupilpatternWave_t, r_img, c_img);
         }else{
-          pad(d_pupil, pupilpatternWave_t, r_img, c_img);
+          pad(h_pupil, pupilpatternWave_t, r_img, c_img);
         }
-        myCuFree(d_pupil);
+        myCuFree(h_pupil);
       }else{
-        myMemcpyH2D(pupilpatternWave_t, h_pupil, sz*2);
+        if(pupilpatternWave_t) myCuFree(pupilpatternWave_t);
+        pupilpatternWave_t = h_pupil;  // use the fresh buffer directly (no D2D)
       }
-      myFree(h_pupil);
       plt.plotComplexColor(pupilpatternWave_t, 0, 1, "input_pupil_wave");
       init_fft(row, column);
       if(cancelFresnel){
@@ -207,12 +205,10 @@ class ssptycho : public readConfig{
 
     void readPattern(){
       // Read measured diffraction pattern from experiment
-      Real* h_pat = (Real*)readImage((outputDir + string(common.Pattern) + ".bin").c_str(), row, column);
       resolution = lambda*d/pixelsize/row;
       allocateMem();
       sz = row * column * sizeof(Real);
-      myMemcpyH2D(pattern, h_pat, sz);
-      myFree(h_pat);
+      readImage((outputDir + string(common.Pattern) + ".bin").c_str(), row, column, pattern);
       resize_cuda_image(row, column);
       init_fft(row, column);
       plt.init(row, column, outputDir);
@@ -241,12 +237,12 @@ class ssptycho : public readConfig{
     }
 
     void gratingCalib(){
-      Real *spots = readImage((string(outputDir) + pupil.Pattern).c_str(), row, column);
-      myCuDMalloc(Real, pattern, row*column);
+      // Grating calibration image goes into a local buffer so the measured
+      // pattern (this->pattern, needed later by initIteration) is preserved.
+      Real* spots = readImage((string(outputDir) + pupil.Pattern).c_str(), row, column);
       resize_cuda_image(row, column);
-      myMemcpyH2D(pattern, spots, row*column*sizeof(Real));
-      auto rawpeaks = findPeaks(pattern, 100);
-      energies = getPeakEnergies(pattern, rawpeaks, 100); //energies should be class member;
+      auto rawpeaks = findPeaks(spots, 100);
+      energies = getPeakEnergies(spots, rawpeaks, 100); //energies should be class member;
       peaks = refinePeaks(spots, rawpeaks, 100.0); //peaks should be class member;
       Real epsilon = 1.0/row;
       ratios = createPeakGauss(rawpeaks, energies, epsilon);
@@ -256,7 +252,7 @@ class ssptycho : public readConfig{
         myCuFree(ratios[i]);
       }
       // Recover grating from refined peaks
-      myCuFree(pattern);
+      myCuFree(spots);
       recoverGrating();
     }
 
@@ -481,7 +477,9 @@ class ssptycho : public readConfig{
         plt.plotComplexColor(objectWave_t, 0, 1, "input_object_wave");
       }
       fmt::println("Iterations complete.");
-      plt.saveVideo(vidhandle_object);
+      if(saveVideoEveryIter){
+        plt.saveVideo(vidhandle_object);
+      }
       myCuFree(Fn);
       myCuFree(esw);
     }

@@ -83,26 +83,23 @@ void CDI::readObjectWave(){
   if(d_intensity) myCuFree(d_intensity);
 }
 void CDI::readPattern(){
-  Real* pattern = readImage(common.Pattern, row, column);
   if(cropPattern) {
-    myCuDMalloc(Real, tmp, row*column);
-    myMemcpyH2D(tmp, pattern, row*column*sizeof(Real));
+    Real* pattern = readImage(common.Pattern, row, column);
     int rowtmp = row;
     int coltmp = column;
     row = column = cropPattern;
     allocateMem();
-    crop( tmp, patternData, rowtmp, coltmp);
-    myCuFree(tmp);
+    crop(pattern, patternData, rowtmp, coltmp);
+    myCuFree(pattern);
   }else{
     allocateMem();
-    myMemcpyH2D(patternData, pattern, row*column*sizeof(Real));
+    readImage(common.Pattern, row, column, patternData);
     Real maxs = findMax(patternData,row*column);
     if(maxs < 1e-7 || maxs!=maxs){
       fmt::println("max = {:f}", maxs);
       exit(0);
     }
   }
-  myFree(pattern);
   //multiplySqy(patternData,patternData);
   cudaConvertFO(patternData);
   // Apply reflection correction if tilt angle is non-zero
@@ -155,9 +152,7 @@ void CDI::init(){
         fmt::println(stderr, "Beam stop mask ({}, {}) is not of the same size as diffraction pattern ({}, {})!", r,c,row,column);
         abort();
       }
-      myCuMalloc(Real, beamstop, r*c);
-      myMemcpyH2D(beamstop, bs, r*c*sizeof(Real));
-      myFree(bs);
+      beamstop = bs;
       cudaConvertFO(beamstop);
       invert(beamstop);
       plt.plotFloat(beamstop, MOD, 1, 1, "beamstop");

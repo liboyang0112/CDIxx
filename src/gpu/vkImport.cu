@@ -8,12 +8,14 @@
 #include <stdint.h>
 #include "cudaDefs_h.cu"
 
+// Writes the preview shared buffer in B8G8R8A8 byte order (the swapchain format),
+// so R/G/B from an RGB source are not channel-swapped on display.
 cuFunc(rgbToRGBA, (const uint8_t* rgb, uint8_t* rgba), (rgb, rgba), {
   cuda1Idx();
-  rgba[index*4]   = rgb[index*3];
-  rgba[index*4+1] = rgb[index*3+1];
-  rgba[index*4+2] = rgb[index*3+2];
-  rgba[index*4+3] = 255;
+  rgba[index*4]   = rgb[index*3+2];   // B
+  rgba[index*4+1] = rgb[index*3+1];   // G
+  rgba[index*4+2] = rgb[index*3];     // R
+  rgba[index*4+3] = 255;              // A
 })
 
 // Import a Vulkan OPAQUE_FD and return a CUDA device pointer to the memory.
