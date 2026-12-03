@@ -53,7 +53,7 @@ Real* cropToMiddle(Real* img, int row, int col, Real shiftx, Real shifty, int &o
     outrow = outcol = std::min(outrow,outcol);
   }
   plt.init(row, col);
-  plt.plotFloat(d_bit, MOD, 0, 1, "bitmap");
+  plt.plotData(d_bit, MOD, 0, 1, "bitmap", 0, 0, 0, 0);
   myCuDMalloc(Real, imgout, outrow*outcol);
   resize_cuda_image(outrow, outcol);
   crop(img, imgout, row, col,mid.x,mid.y);
@@ -121,10 +121,10 @@ int main(int argc, char* argv[] )
   myMemcpyH2D(bkgout, hbkg, outrow*outcol*sizeof(Real));
   resize_cuda_image(outrowsig, outcolsig);
   plt.init(outrowsig, outcolsig);
-  plt.plotFloat(sigout, MOD, 0, 1, "sigout", 0, 0, 0);
+  plt.plotData(sigout, MOD, 0, 1, "sigout", 0, 0, 0, 0);
   resize_cuda_image(outrow, outcol);
   plt.init(outrow, outcol);
-  plt.plotFloat(bkgout, MOD, 0, 1, "bkgout", 0, 0, 0);
+  plt.plotData(bkgout, MOD, 0, 1, "bkgout", 0, 0, 0, 0);
   
   return 0;
 }

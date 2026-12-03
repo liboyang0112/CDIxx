@@ -16,35 +16,38 @@
 // (scaling ints to [0,1], gray-ing RGB). If `buffer` is non-null the result is
 // written directly into it (no extra copy); otherwise a new GPU buffer is
 // allocated. Either way the destination buffer is returned.
-Real* readImage(const char* name, int &row, int &col, void* buffer){
+Real* readImage(const char* name, int &row, int &col, void* buffer, int* type){
   printf("Reading image: %s\n", name);
   struct imageFile* f = 0;
   void* raw = readRawImage(name, &f);
   if(!raw){
     row = 0;
     col = 0;
+    if(type) *type = 0;
     free(f);
     return 0;
   }
   row = f->rows;
   col = f->cols;
   int nchann = f->nchann;
-  int type = f->type;
+  int itype = f->type;
+  // report the type of the returned buffer (always Real, or complexFormat for .bin complex)
+  if(type) *type = (itype == FLOAT2) ? COMPLEXIDX : REALIDX;
   int n = row * col;
-  size_t rawBytes = (size_t)n * nchann * typeSizes[type];
+  size_t rawBytes = (size_t)n * nchann * typeSizes[itype];
 
   void* d_out = buffer;
   if(!d_out){
-    if(type == FLOAT || type == FLOAT2) d_out = memMngr.borrowCache(rawBytes);
+    if(itype == FLOAT || itype == FLOAT2) d_out = memMngr.borrowCache(rawBytes);
     else d_out = memMngr.borrowCache((size_t)n * sizeof(Real));
   }
-  if(type == FLOAT || type == FLOAT2){  // .bin is already Real/complexFormat
+  if(itype == FLOAT || itype == FLOAT2){  // .bin is already Real/complexFormat
     myMemcpyH2D(d_out, raw, rawBytes);
   }else{
     char* d_raw = 0;
     myCuMalloc(char, d_raw, rawBytes);
     myMemcpyH2D(d_raw, raw, rawBytes);
-    gpuConvertRawInt(d_raw, (Real*)d_out, n, nchann, type);
+    gpuConvertRawInt(d_raw, (Real*)d_out, n, nchann, itype);
     myCuFree(d_raw);
   }
   free(raw);     // free the raw CPU buffer

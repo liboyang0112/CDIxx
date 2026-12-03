@@ -26,6 +26,6 @@ int main(int argc, char** argv )
   myFFT(d_amp, d_amp);  //execute FFT
 
   plt.init(row*oversampling, col*oversampling); //tell cuPlotter to plot the image of this size
-  plt.plotComplex(d_amp, MOD2, 1, 1./(row*col*sq(oversampling)), "test", 1, 0, 1);  //save the mod square to a png file
+  plt.plotData(d_amp, MOD2, 1, 1./(row*col*sq(oversampling)), "test", 1, 0, 1, 0);  //save the mod square to a png file
 }
 

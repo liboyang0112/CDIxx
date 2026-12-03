@@ -1,7 +1,8 @@
 // gui_cdi.cpp — interactive image viewer on the Vulkan+SDL preview (no CPU copy).
 //
 // Per-frame GPU path:
-//   image(GPU) --process*--> pixeltype(GPU) --turbo|gray--> RGB(GPU)
+//   image(GPU) --process*Color--> col_rgb(GPU)   (color mode, turbo fused in the kernel)
+//   image(GPU) --process*--> pixeltype(GPU) --grayToRGB--> col_rgb(GPU)  (gray mode)
 //             --rgbToRGBA--> shared RGBA buffer(Vulkan) --updatePreview--> screen
 //
 // The window, pan/zoom, and the control bar (Log / Color / FFT + decay slider +
@@ -22,19 +23,7 @@
 #include "cudaConfig.hpp"
 #include "fmt/core.h"
 #include "imgio.hpp"
-#include "imageFile.hpp"
 #include "preview.h"
-
-// copy a CPU image onto the GPU (inlined here; the old dataviewer wrapper is gone)
-static void* to_gpu(void* ptr, struct imageFile* f) {
-  size_t sz = (size_t)f->rows * f->cols * typeSizes[(int)f->type];
-  init_cuda_image();
-  resize_cuda_image(f->rows, f->cols);
-  plt.init(f->rows, f->cols);
-  myCuDMalloc(char, dptr, sz);
-  myMemcpyH2D(dptr, ptr, sz);
-  return dptr;
-}
 
 struct View {
   void* pv = 0;            // preview handle
@@ -72,14 +61,21 @@ static void recompute(View* v) {
   // change for a view, so recomputing / re-running init_fft each toggle is wasteful.
 
   if (fft)
-    processComplex(v->d_fft, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
-  else if (v->type == COMPLEXIDX)
-    processComplex((complexFormat*)v->d_image, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
-  else
-    processFloat((Real*)v->d_image, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
-
-  if (iscolor) { initTurboLUT(); applyColorMapGPU((pixeltype*)v->d_cache, (uint8_t*)v->d_rgb); }
-  else grayToRGB((pixeltype*)v->d_cache, (uint8_t*)v->d_rgb);
+  {
+    bool isComplex;
+    const void* src;
+    if (fft) { src = v->d_fft; isComplex = true; }
+    else if (v->type == COMPLEXIDX) { src = v->d_image; isComplex = true; }
+    else { src = v->d_image; isComplex = false; }
+    if (iscolor) {
+      if (isComplex) processComplexColor((complexFormat*)src, (col_rgb*)v->d_rgb, MOD, 0, decay, islog, 0);
+      else processFloatColor((Real*)src, (col_rgb*)v->d_rgb, MOD, 0, decay, islog, 0);
+    } else {
+      if (isComplex) processComplex((complexFormat*)src, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
+      else processFloat((Real*)src, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
+      grayToRGB((pixeltype*)v->d_cache, (uint8_t*)v->d_rgb);
+    }
+  }
 
   rgbToRGBA((const uint8_t*)v->d_rgb, (uint8_t*)v->d_preview);
   gpuerr();   // ensure the CUDA writes to the shared buffer complete before the Vulkan blit reads it
@@ -97,23 +93,21 @@ static void close_view(View* v) {
 }
 
 static bool open_file(const char* fname, View* v) {
-  struct imageFile f;
-  void* image = readImage_c(fname, &f, 0);
-  if (!image) { fmt::println(stderr, "Failed to load: {}", fname); return false; }
-  void* d_image = to_gpu(image, &f);
-  free(image);
-  if (f.type != REALIDX && f.type != COMPLEXIDX) {
-    fmt::println(stderr, "Unsupported type {} in '{}'", (signed char)f.type, fname);
+  int row = 0, col = 0, type = 0;
+  Real* d_image = readImage(fname, row, col, 0, &type);
+  if (!d_image) { fmt::println(stderr, "Failed to load: {}", fname); return false; }
+  if (type != REALIDX && type != COMPLEXIDX) {
+    fmt::println(stderr, "Unsupported type {} in '{}'", (signed char)type, fname);
     myCuFree(d_image);
     return false;
   }
   v->d_image = d_image;
-  v->rows = f.rows; v->cols = f.cols; v->type = f.type;
-  myCuMalloc(complexFormat, v->d_fft, f.rows * f.cols);
-  myCuMalloc(pixeltype, v->d_cache, f.rows * f.cols);
-  myCuMalloc(uint8_t, v->d_rgb, 3 * f.rows * f.cols);
+  v->rows = row; v->cols = col; v->type = type;
+  myCuMalloc(complexFormat, v->d_fft, row * col);
+  myCuMalloc(pixeltype, v->d_cache, row * col);
+  myCuMalloc(uint8_t, v->d_rgb, 3 * row * col);
 
-  v->pv = createPreviewUI(fname, f.rows, f.cols);
+  v->pv = createPreviewUI(fname, row, col);
   if (!v->pv) { fmt::println(stderr, "createPreviewUI failed for '{}'", fname); return false; }
   int fd = previewGetFd(v->pv);
   size_t sz = previewGetFrameBytes(v->pv);
@@ -125,7 +119,7 @@ static bool open_file(const char* fname, View* v) {
 
   recompute(v);   // initial display
   v->open = true;
-  fmt::println("Loaded {}x{} '{}' (preview)", f.cols, f.rows, fname);
+  fmt::println("Loaded {}x{} '{}' (preview)", col, row, fname);
   return true;
 }
 
@@ -135,6 +129,7 @@ int main(int argc, char** argv) {
 #ifdef SDL3_TTF
   TTF_Init();
 #endif
+  init_cuda_image();
 
   std::vector<View> views;
   for (int i = 1; i < argc; i++) { View v; if (open_file(argv[i], &v)) views.push_back(std::move(v)); }

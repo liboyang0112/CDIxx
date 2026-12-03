@@ -38,8 +38,8 @@ int main(int argc, char** argv )
   getMod2(d_mod2, d_wave);
   getMod2(d_mod2, d_mod2);
   complexFormat mid = findMiddle(d_mod2, row*col);
-  plt.plotComplex(d_wave, MOD2, 0, 0.1, "bftest", 0, 0, 1);  //save the mod square to a png file
-  plt.plotComplex(d_wave, PHASE, 0, 1, "bftest_phase", 0, 0, 0);  //save the mod square to a png file
+  plt.plotData(d_wave, MOD2, 0, 0.1, "bftest", 0, 0, 1, 0);  //save the mod square to a png file
+  plt.plotData(d_wave, PHASE, 0, 1, "bftest_phase", 0, 0, 0, 0);  //save the mod square to a png file
   myFFT(d_wave, d_wave);  //execute FFT
   cudaConvertFO(d_wave);
   applyNorm(d_wave, 1./(row*col));
@@ -57,7 +57,7 @@ int main(int argc, char** argv )
     resize_cuda_image(rowi, coli);  //tell cuda to process the image of this size
     crop(d_propagatedwave, d_crop, row, col,mid.x,mid.y);
     //crop(d_propagatedwave, d_crop, row, col);
-    plt.plotComplexColor(d_crop, 0, 0.3, ("test_" + to_string(start+(i+1)*stepsize)).c_str(), 0, 0);
+    plt.plotData(d_crop, HSV, 0, 0.3, ("test_" + to_string(start+(i+1)*stepsize)).c_str(), 0, 0, 1, ("test_" + to_string(start+(i+1)*stepsize)).c_str());
   }
   plt.saveVideo(handle);
 }

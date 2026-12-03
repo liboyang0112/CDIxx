@@ -35,7 +35,7 @@ int main(int argc, char** argv )
     resize_cuda_image(row, col);
     crop(padded, d_amp, newrow, newcol);
     plt.init(row, col); //tell cuPlotter to plot the image of this size
-    plt.plotComplex(d_amp, MOD, 0, 1, ("zoom" + to_string(i)).c_str(), 1, 0, 1);  //save the mod square to a png file
+    plt.plotData(d_amp, MOD, 0, 1, ("zoom" + to_string(i)).c_str(), 1, 0, 1, 0);  //save the mod square to a png file
   }
 }
 

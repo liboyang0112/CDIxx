@@ -155,7 +155,7 @@ void CDI::init(){
       beamstop = bs;
       cudaConvertFO(beamstop);
       invert(beamstop);
-      plt.plotFloat(beamstop, MOD, 1, 1, "beamstop");
+      plt.plotData(beamstop, MOD, 1, 1, "beamstop", 0, 0, 0, 0);
     }
     else
       beamstop = createBeamStop(row, column, beamStopSize);
@@ -187,12 +187,12 @@ void CDI::prepareIter(){
     }
     if(isFresnel) propagate.multiplyFresnelPhase(objectWave);
     //applyRandomPhase(objectWave, 0, devstates);
-    verbose(2,plt.plotComplex(objectWave, MOD2, 0, 1, "inputIntensity", 0));
-    verbose(2,plt.plotComplex(objectWave, PHASE, 0, 1, "inputPhase", 0));
+    verbose(2,plt.plotData(objectWave, MOD2, 0, 1, "inputIntensity", 0, 0, 0, 0));
+    verbose(2,plt.plotData(objectWave, PHASE, 0, 1, "inputPhase", 0, 0, 0, 0));
     verbose(4,fmt::println("Generating diffraction pattern"));
     myFFT(objectWave,patternWave);
     convertFOPhase( patternWave, 1./sqrt(row*column));
-    plt.plotComplex(patternWave, PHASE, 1, 1, "init_pattern_phase", 0);
+    plt.plotData(patternWave, PHASE, 1, 1, "init_pattern_phase", 0, 0, 0, 0);
     getMod2(patternData, patternWave);
     // Reflection correction: simulate tilt then correct (round-trip test)
     if(tiltAngle != 0){
@@ -201,11 +201,11 @@ void CDI::prepareIter(){
       myCuDMalloc(Real, d_tilted, row*column);
       myMemcpyD2D(d_center, patternData, row*column*sizeof(Real));
       cudaConvertFO(d_center);
-      plt.plotFloat(d_center, MOD, 0, exposure, "tilt_b4distortion", 1, 0, 1);
+      plt.plotData(d_center, MOD, 0, exposure, "tilt_b4distortion", 1, 0, 1, 0);
       reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens);
-      plt.plotFloat(d_tilted, MOD, 0, exposure, "tilt_afterDistortion", 1, 0, 1);
+      plt.plotData(d_tilted, MOD, 0, exposure, "tilt_afterDistortion", 1, 0, 1, 0);
       reflCorrectToRegular(d_tilted, d_center, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens);
-      plt.plotFloat(d_center, MOD, 0, exposure, "tilt_afterCorrection", 1, 0, 1);
+      plt.plotData(d_center, MOD, 0, exposure, "tilt_afterCorrection", 1, 0, 1, 0);
       cudaConvertFO(d_center);
       myMemcpyD2D(patternData, d_center, row*column*sizeof(Real));
       myCuFree(d_center);
@@ -221,13 +221,13 @@ void CDI::prepareIter(){
       // Convert to DC-at-center for correction functions
       myMemcpyD2D(d_center, patternData, row*column*sizeof(Real));
       cudaConvertFO(d_center);
-      plt.plotFloat(d_center, MOD, 0, exposure, "ewald_b4distortion", 1, 0, 1);
+      plt.plotData(d_center, MOD, 0, exposure, "ewald_b4distortion", 1, 0, 1, 0);
       // Simulate curvature (grid -> detector)
       ewaldSimulateTilted(d_center, d_det, a, row, column, column/2.0, row/2.0);
-      plt.plotFloat(d_det, MOD, 0, exposure, "ewald_afterDistortion", 1, 0, 1);
+      plt.plotData(d_det, MOD, 0, exposure, "ewald_afterDistortion", 1, 0, 1, 0);
       // Correct (detector -> grid, round-trip)
       ewaldCorrectToRegular(d_det, d_center, &beamstop, a, row, column, column/2.0, row/2.0);
-      plt.plotFloat(d_center, MOD, 0, exposure, "ewald_afterCorrection", 1, 0, 1);
+      plt.plotData(d_center, MOD, 0, exposure, "ewald_afterCorrection", 1, 0, 1, 0);
       // Convert back to DC-at-corner and restore patternData
       cudaConvertFO(d_center);
       myMemcpyD2D(patternData, d_center, row*column*sizeof(Real));
@@ -237,12 +237,12 @@ void CDI::prepareIter(){
     if(useBS) {
       myCuDMalloc(Real, patterncache, row*column);
       linearConst(patterncache, beamstop, -1, 1);
-      plt.plotFloat(patterncache, MOD, 1, 1, "beamstop");
+      plt.plotData(patterncache, MOD, 1, 1, "beamstop", 0, 0, 0, 0);
       multiply(patternData, patternData, patterncache);
       myCuFree(patterncache);
     }
-    plt.plotFloat(patternData, MOD, 1, exposure, "theory_pattern", 0);
-    plt.plotFloat(patternData, MOD, 1, exposure, "theory_pattern_log", 1);
+    plt.plotData(patternData, MOD, 1, exposure, "theory_pattern", 0, 0, 0, 0);
+    plt.plotData(patternData, MOD, 1, exposure, "theory_pattern_log", 1, 0, 0, 0);
     cudaConvertFO(patternData);
     if(simCCDbit){
       applyPoissonNoise_WO(patternData, noiseLevel, devstates);
@@ -266,7 +266,7 @@ void CDI::prepareIter(){
       }
       myMemcpyH2D(patternWave, wf, row*column*sizeof(complexFormat));
       myFree(wf);
-      verbose(2,plt.plotComplex(patternWave, MOD2, 1, exposure, "restart_pattern", 1));
+      verbose(2,plt.plotData(patternWave, MOD2, 1, exposure, "restart_pattern", 1, 0, 0, 0));
     }else{
       fmt::println("Restart file size mismatch: {}!={} || {}!={}", fdata.rows, row, fdata.cols, column);
       restart = 0;
@@ -278,17 +278,17 @@ void CDI::prepareIter(){
   myIFFT(patternWave, objectWave);
   applyNorm(objectWave, 1./sqrt(row*column));
   initSupport();
-  verbose(1,plt.plotFloat(patternData, MOD, 1, exposure, "init_logpattern", 1, 0, 1));
-  verbose(1,plt.plotFloat(patternData, MOD, 1, exposure, ("init_pattern"+save_suffix).c_str(), 0));
+  verbose(1,plt.plotData(patternData, MOD, 1, exposure, "init_logpattern", 1, 0, 1, 0));
+  verbose(1,plt.plotData(patternData, MOD, 1, exposure, ("init_pattern"+save_suffix).c_str(), 0, 0, 0, 0));
 }
 void CDI::checkAutoCorrelation(){
   size_t sz = row*column*sizeof(Real);
   auto tmp = (complexFormat*)memMngr.useOnsite(sz);
   myFFTR2C(patternData, tmp);
   fillRedundantR2C(tmp,  autoCorrelation, 1./sqrt(row*column));
-  plt.plotComplex(autoCorrelation, IMAG, 1, 1, "autocorrelation_imag", 1);
-  plt.plotComplex(autoCorrelation, REAL, 1, exposure, "autocorrelation_real", 1);
-  plt.plotComplex(autoCorrelation, MOD, 1, exposure, "autocorrelation", 1);
+  plt.plotData(autoCorrelation, IMAG, 1, 1, "autocorrelation_imag", 1, 0, 0, 0);
+  plt.plotData(autoCorrelation, REAL, 1, exposure, "autocorrelation_real", 1, 0, 0, 0);
+  plt.plotData(autoCorrelation, MOD, 1, exposure, "autocorrelation", 1, 0, 0, 0);
 }
 void CDI::createSupport(){
   rect re;
@@ -311,11 +311,11 @@ void CDI::saveState(){
   myFree(outputData);
 
   complexFormat *cuda_gkp1 = objectWave;
-  verbose(2,plt.plotComplex(patternWave, MOD2, 1, exposure, "recon_pattern", 1, 0, 1))
-    plt.plotComplex(cuda_gkp1, MOD2, 0, 1, ("recon_intensity"+save_suffix).c_str(), 0, isFlip);
-  plt.plotComplex(cuda_gkp1, PHASE, 0, 1, ("recon_phase"+save_suffix).c_str(), 0, isFlip);
+  verbose(2,plt.plotData(patternWave, MOD2, 1, exposure, "recon_pattern", 1, 0, 1, 0))
+    plt.plotData(cuda_gkp1, MOD2, 0, 1, ("recon_intensity"+save_suffix).c_str(), 0, isFlip, 0, 0);
+  plt.plotData(cuda_gkp1, PHASE, 0, 1, ("recon_phase"+save_suffix).c_str(), 0, isFlip, 0, 0);
   bitMap( support, support);
-  plt.plotFloat(support, MOD, 0, 1, "support", 0);
+  plt.plotData(support, MOD, 0, 1, "support", 0, 0, 0, 0);
   complexFormat mid = findMiddle(support, row*column);
   int row_spt = row/oversampling_spt;
   int col_spt = column/oversampling_spt;
@@ -328,22 +328,22 @@ void CDI::saveState(){
   getMod2(tmp1, tmp);
   Real maxnorm = 1./min(1.f,findMax(tmp1,row_spt*col_spt));
   plt.init(row_spt,col_spt);
-  plt.plotFloat(tmp1, MOD, 0, maxnorm, ("recon_intensity_cropped"+save_suffix).c_str(), 0, isFlip);
-  plt.plotComplex(tmp, PHASE, 0, 1, ("recon_phase_cropped"+save_suffix).c_str(), 0, isFlip);
-  plt.plotComplexColor(tmp, 0, maxnorm, ("recon_wave"+save_suffix).c_str(), 0, isFlip);
+  plt.plotData(tmp1, MOD, 0, maxnorm, ("recon_intensity_cropped"+save_suffix).c_str(), 0, isFlip, 0, 0);
+  plt.plotData(tmp, PHASE, 0, 1, ("recon_phase_cropped"+save_suffix).c_str(), 0, isFlip, 0, 0);
+  plt.plotData(tmp, HSV, 0, maxnorm, ("recon_wave"+save_suffix).c_str(), 0, isFlip, 1, ("recon_wave"+save_suffix).c_str());
   resize_cuda_image(row,column);
   plt.init(row,column);
   myCuFree(tmp);
   myCuFree(tmp1);
   if(isFresnel) {
     propagate.removeFresnelPhase(cuda_gkp1);
-    plt.plotComplex(cuda_gkp1, PHASE, 0, 1, ("recon_phase_fresnelRemoved"+save_suffix).c_str(), 0, isFlip);
+    plt.plotData(cuda_gkp1, PHASE, 0, 1, ("recon_phase_fresnelRemoved"+save_suffix).c_str(), 0, isFlip, 0, 0);
   }
   Real* tmp2 = (Real*)memMngr.useOnsite(row*column*sizeof(Real));
   getMod2( tmp2, patternWave);
   extendToComplex(tmp2, autoCorrelation);
   myFFT(autoCorrelation,autoCorrelation);
-  plt.plotComplex(autoCorrelation, MOD2, 1, exposure/(row*column), "autocorrelation_recon", 1);
+  plt.plotData(autoCorrelation, MOD2, 1, exposure/(row*column), "autocorrelation_recon", 1, 0, 0, 0);
 }
 
 
@@ -386,7 +386,7 @@ complexFormat* CDI::phaseRetrieve(){
       setThreshold(maxs*shrinkThreshold);
       if(fabs(maxs) < 1e-7 || maxs!=maxs) {
         fmt::println("max is {:f}", maxs);
-        plt.plotFloat(support, MOD, 1, 1./row/column, "debug", 1, 0, 1);
+        plt.plotData(support, MOD, 1, 1./row/column, "debug", 1, 0, 1, 0);
       }
       if(gaussianSigma>2) {
         gaussianSigma*=0.99;
@@ -415,11 +415,11 @@ complexFormat* CDI::phaseRetrieve(){
       getMod(cuda_objMod, patternWave);
       bitMap(cuda_objMod, cuda_objMod, 1e-6);
       cudaConvertFO(cuda_objMod);
-      plt.plotFloat(cuda_objMod, MOD, 0, 1, "prtf_bitmap");
+      plt.plotData(cuda_objMod, MOD, 0, 1, "prtf_bitmap", 0, 0, 0, 0);
       resize_cuda_image(column<<1, row>>1);
       plt.init(column<<1,row>>1);
       cart2polar_kernel(cuda_objMod, d_polar, row, column);
-      plt.plotFloat(d_polar, MOD, 0, 1, "prtf_bitmap_polar");
+      plt.plotData(d_polar, MOD, 0, 1, "prtf_bitmap_polar", 0, 0, 0, 0);
       resize_cuda_image(row>>1,1);
       edgeReduce(d_prtf, d_polar, column<<1);
       myMemcpyD2H(weights, d_prtf, (row>>1)*sizeof(Real));
@@ -435,27 +435,27 @@ complexFormat* CDI::phaseRetrieve(){
     myFFT( cuda_gkp1, patternWave);
     if(saveVideoEveryIter && iter%saveVideoEveryIter == 0){
       plt.toVideo = vidhandle;
-      plt.plotComplexColor(cuda_gkp1, 0, sqrt(row*column), ("recon_intensity"+to_string(iter)).c_str(), 0, isFlip);
+      plt.plotData(cuda_gkp1, HSV, 0, sqrt(row*column), ("recon_intensity"+to_string(iter)).c_str(), 0, isFlip, 1, ("recon_intensity"+to_string(iter)).c_str());
       plt.toVideo = -1;
     }
     if(saveIter){
       if(iter%100==0) {
         std::string iterstr = to_string(iter);
-        plt.plotComplex(cuda_gkp1, MOD2, 0, row*column, ("recon_intensity"+iterstr).c_str(), 0, isFlip);
-        plt.plotComplex(cuda_gkp1, PHASE, 0, row*column, ("recon_phase"+iterstr).c_str(), 0, isFlip);
-        plt.plotComplex(patternWave, MOD2, 1, exposure, ("recon_pattern"+iterstr).c_str(), 0);
+        plt.plotData(cuda_gkp1, MOD2, 0, row*column, ("recon_intensity"+iterstr).c_str(), 0, isFlip, 0, 0);
+        plt.plotData(cuda_gkp1, PHASE, 0, row*column, ("recon_phase"+iterstr).c_str(), 0, isFlip, 0, 0);
+        plt.plotData(patternWave, MOD2, 1, exposure, ("recon_pattern"+iterstr).c_str(), 0, 0, 0, 0);
       }
     }
       if(0 && iter >= 0){  //Do Total variation denoising during the reconstruction, disabled because not quite effective.
         takeMod2Diff(patternWave,patternData, cuda_diff, useBS? beamstop:NULL);
         auto iterstr = to_string(iter);
         cudaConvertFO(cuda_diff);
-        plt.plotFloat(cuda_diff, REAL, 0, exposure, ("diff"+iterstr).c_str(), 0,0,1);
+        plt.plotData(cuda_diff, REAL, 0, exposure, ("diff"+iterstr).c_str(), 0, 0, 1, 0);
         FISTA(cuda_diff, cuda_diff, 0.01, 10, 0);
-        plt.plotFloat(cuda_diff, MOD, 0, exposure, ("smootheddiff"+iterstr).c_str(), 1);
+        plt.plotData(cuda_diff, MOD, 0, exposure, ("smootheddiff"+iterstr).c_str(), 1, 0, 0, 0);
         cudaConvertFO(cuda_diff);
         takeMod2Sum(patternWave, cuda_diff);
-        plt.plotFloat(cuda_diff, MOD, 1, exposure, ("smoothed"+iterstr).c_str(), 1);
+        plt.plotData(cuda_diff, MOD, 1, exposure, ("smoothed"+iterstr).c_str(), 1, 0, 0, 0);
       }
   }
   applyNorm(cuda_gkp1, sqrt(row*column));
@@ -463,7 +463,7 @@ complexFormat* CDI::phaseRetrieve(){
   if(verbose >= 4){
     cudaConvertFO(cuda_gkp1, cuda_gkprime, 1./sqrt(row*column));
     myFFT(cuda_gkprime, cuda_gkprime);
-    plt.plotComplex(cuda_gkprime, PHASE, 1, 1, "recon_pattern_phase", 0, 0);
+    plt.plotData(cuda_gkprime, PHASE, 1, 1, "recon_pattern_phase", 0, 0, 0, 0);
   }
   getMod2(cuda_objMod, patternWave);
   addRemoveOE( cuda_objMod, patternData, -1);  //ignore overexposed pixels when getting difference
@@ -471,7 +471,7 @@ complexFormat* CDI::phaseRetrieve(){
     invert(beamstop);
     multiply(cuda_objMod, cuda_objMod, beamstop);
   }
-  plt.plotFloat(cuda_objMod, MOD, 1, 1, "residual", 0, 0, 1);
+  plt.plotData(cuda_objMod, MOD, 1, 1, "residual", 0, 0, 1, 0);
   getMod2(cuda_objMod, cuda_objMod);
   residual = findSum(cuda_objMod);
   fmt::println("residual= {:f}",residual);
@@ -479,7 +479,7 @@ complexFormat* CDI::phaseRetrieve(){
   getMod(cuda_objMod,prtf_map);
   cudaConvertFO(cuda_objMod);
   applyNorm(cuda_objMod, 1./(iter - prtfIter));
-  plt.plotFloat(cuda_objMod, MOD, 0, 1, "prtf");
+  plt.plotData(cuda_objMod, MOD, 0, 1, "prtf", 0, 0, 0, 0);
   resize_cuda_image(column<<1, row>>1);
   cart2polar_kernel(cuda_objMod, d_polar, row, column);
   resize_cuda_image(row>>1,1);

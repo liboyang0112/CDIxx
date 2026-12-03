@@ -45,7 +45,7 @@ Real* cropToMiddle(Real* img, int row, int col, Real shiftx, Real shifty, int &o
     outrow = outcol = std::min(outrow,outcol);
   }
   plt.init(row, col);
-  plt.plotFloat(d_bit, MOD, 0, 1, "bitmap");
+  plt.plotData(d_bit, MOD, 0, 1, "bitmap", 0, 0, 0, 0);
   myCuDMalloc(Real, imgout, outrow*outcol);
   resize_cuda_image(outrow, outcol);
   crop(img, imgout, row, col,mid.x,mid.y);
@@ -177,7 +177,7 @@ int main(int argc, char* argv[] )
 
   fmt::println("maxr = {:f}, s = {:f}, b = {:f}", maxr, maxs, maxb);
   resize_cuda_image(outrow, outcol);
-  plt.plotFloat(sigout, REAL, 0, 1., "diff", 0, 0, 1);
+  plt.plotData(sigout, REAL, 0, 1., "diff", 0, 0, 1, 0);
   getMod2(sigout, sigout);
   Real mse = findSum(sigout);
   Real psnr = 10*log10(outrow*outcol/mse);

@@ -108,13 +108,13 @@ int main(){
       getXYSlice(slice, Ez, nx, ny, nz/2);
       //getXZSlice(slice, Ey , nx, ny, nz, 100);
       plt.toVideo = ezvid;
-      plt.plotFloat(slice, REAL, 0, 10, "",0,0,1, ("Ez,t="+to_string(i)).c_str());
+      plt.plotData(slice, REAL, 0, 10, "", 0, 0, 1, ("Ez,t="+to_string(i)).c_str());
       getXYSlice(slice, Hx , nx, ny, nz/2);
       plt.toVideo = hxvid;
-      plt.plotFloat(slice, REAL, 0, 10, "",0,0,1,("Hx,t="+to_string(i)).c_str());
+      plt.plotData(slice, REAL, 0, 10, "", 0, 0, 1, ("Hx,t="+to_string(i)).c_str());
       getXYSlice(slice, Hy , nx, ny, nz/2);
       plt.toVideo = hyvid;
-      plt.plotFloat(slice, REAL, 0, 100, "",0,0,1,("Hy,t="+to_string(i)).c_str());
+      plt.plotData(slice, REAL, 0, 100, "", 0, 0, 1, ("Hy,t="+to_string(i)).c_str());
     }
   }
   plt.saveVideo(ezvid);

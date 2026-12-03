@@ -186,8 +186,8 @@ int main(int argc, char* argv[]){
   myIFFT(d_kA, d_sA);
   myIFFT(d_kB, d_sB);
 
-  plt.plotComplex(d_sA, MOD, 0, 1, "step4_surf_A_gather.png", 1, 0, 1);
-  plt.plotComplex(d_sB, MOD, 0, 1, "step4_surf_B_sine.png", 1, 0, 1);
+  plt.plotData(d_sA, MOD, 0, 1, "step4_surf_A_gather.png", 1, 0, 1, 0);
+  plt.plotData(d_sB, MOD, 0, 1, "step4_surf_B_sine.png", 1, 0, 1, 0);
 
   fmt::println("real-space IFFT:");
   reportWidth(d_sA, N, "A  (gather:  wj*e^{iDkz})");

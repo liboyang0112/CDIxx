@@ -117,7 +117,7 @@ class ssptycho : public readConfig{
 
       // Plot the recovered grating
       plt.init(row, column, outputDir);
-      plt.plotComplexColor(grating, 0, 1, "recon_grating.jpg");
+      plt.plotData(grating, HSV, 0, 1, "recon_grating.jpg", 0, 0, 1, "recon_grating.jpg");
     }
 
     void initIteration(){
@@ -144,11 +144,11 @@ class ssptycho : public readConfig{
       myCuMalloc(Real, masksum, row*column);
       getMod2(masksum, pupilpatternWave);
       bitMap(masksum, masksum, findMax(masksum)/1000);
-      plt.plotFloat(masksum, MOD, 0, 1, "masksum");
+      plt.plotData(masksum, MOD, 0, 1, "masksum", 0, 0, 0, 0);
 
       plt.init(row, column, outputDir);
-      plt.plotComplexColor(probeWave, 0, 1, "init_probe_wave.jpg");
-      plt.plotComplexColor(pupilpatternWave, 0, 1, "init_probe_pattern.jpg");
+      plt.plotData(probeWave, HSV, 0, 1, "init_probe_wave.jpg", 0, 0, 1, "init_probe_wave.jpg");
+      plt.plotData(pupilpatternWave, HSV, 0, 1, "init_probe_pattern.jpg", 0, 0, 1, "init_probe_pattern.jpg");
       random(objectWave, devstates);
     }
 
@@ -168,7 +168,7 @@ class ssptycho : public readConfig{
       // Plot object
       resize_cuda_image(row, column);
       plt.init(row, column, outputDir);
-      plt.plotComplexColor(objectWave_t, 0, 1, "input_object_wave");
+      plt.plotData(objectWave_t, HSV, 0, 1, "input_object_wave", 0, 0, 1, "input_object_wave");
       int r_img, c_img;
       complexFormat* h_pupil = (complexFormat*)readImage(pupil.Intensity, r_img, c_img);
       if(r_img != row || c_img != column){
@@ -183,7 +183,7 @@ class ssptycho : public readConfig{
         if(pupilpatternWave_t) myCuFree(pupilpatternWave_t);
         pupilpatternWave_t = h_pupil;  // use the fresh buffer directly (no D2D)
       }
-      plt.plotComplexColor(pupilpatternWave_t, 0, 1, "input_pupil_wave");
+      plt.plotData(pupilpatternWave_t, HSV, 0, 1, "input_pupil_wave", 0, 0, 1, "input_pupil_wave");
       init_fft(row, column);
       if(cancelFresnel){
         int tmprow = row*(d+dpupil)/d;
@@ -200,7 +200,7 @@ class ssptycho : public readConfig{
         propagate_complete.removeFresnelPhase(pupilpatternWave_t);
       }
       propagate_pupil.angularSpectrumPropagate(pupilpatternWave_t, pupilpatternWave_t);
-      plt.plotComplexColor(pupilpatternWave_t, 0, 1, "input_probe_wave");
+      plt.plotData(pupilpatternWave_t, HSV, 0, 1, "input_probe_wave", 0, 0, 1, "input_probe_wave");
     }
 
     void readPattern(){
@@ -212,27 +212,27 @@ class ssptycho : public readConfig{
       resize_cuda_image(row, column);
       init_fft(row, column);
       plt.init(row, column, outputDir);
-      plt.plotFloat(pattern, MOD, 0, 1, "input_pattern.jpg", 1, 0, 1);
+      plt.plotData(pattern, MOD, 0, 1, "input_pattern.jpg", 1, 0, 1, 0);
       cudaConvertFO(pattern, pattern, 1./exposure);
     }
 
     void createPattern(){
       if(useBS) {
         beamstop = createBeamStop(row,column,beamStopSize);
-        plt.plotFloat(beamstop, MOD, 1, 1,"beamstop", 0);
+        plt.plotData(beamstop, MOD, 1, 1, "beamstop", 0, 0, 0, 0);
       }
       myCuDMalloc(complexFormat, Fn, row*column);
       multiply(Fn, pupilpatternWave_t, objectWave_t);
       if(isFresnel || cancelFresnel) {
         propagate_esw.multiplyFresnelPhase(Fn);
       }
-      plt.plotComplexColor(Fn, 0, 1, "simulated_esw");
+      plt.plotData(Fn, HSV, 0, 1, "simulated_esw", 0, 0, 1, "simulated_esw");
       myFFT(Fn, Fn);
       getMod2(pattern, Fn, exposure/(row*column));
       cudaConvertFO(pattern);
       if(simCCDbit) ccdRecord(pattern, pattern, noiseLevel, devstates);
       plt.saveFloat(pattern, common.Pattern);
-      plt.plotFloat(pattern, MOD, 0, 1, "simulated_pattern.jpg", 1, 0, 1);
+      plt.plotData(pattern, MOD, 0, 1, "simulated_pattern.jpg", 1, 0, 1, 0);
       cudaConvertFO(pattern,pattern,1./exposure);
     }
 
@@ -248,7 +248,7 @@ class ssptycho : public readConfig{
       ratios = createPeakGauss(rawpeaks, energies, epsilon);
       if(verbose > 5)
       for(uint i = 0; i < ratios.size(); i++){
-        plt.plotFloat(ratios[i], MOD, 0, 1, ("peak_lorentzian_"+to_string(i)).c_str(), 0, 0, 1);
+        plt.plotData(ratios[i], MOD, 0, 1, ("peak_lorentzian_"+to_string(i)).c_str(), 0, 0, 1, 0);
         myCuFree(ratios[i]);
       }
       // Recover grating from refined peaks
@@ -270,21 +270,21 @@ class ssptycho : public readConfig{
         propagate_pupil.angularSpectrumPropagate(Fn, Fn);
         multiply(Fn, Fn, objectWave);
         myFFT(Fn, Fn);
-        plt.plotComplex(Fn, MOD2, 1, exposure/(3*row*column), ("beam_diffraction_"+to_string(i)+".jpg").c_str(), 1, 0, 1);
+        plt.plotData(Fn, MOD2, 1, exposure/(3*row*column), ("beam_diffraction_"+to_string(i)+".jpg").c_str(), 1, 0, 1, 0);
       }
       myCuFree(Fn);
       myCuFree(planeWave);
     }
 
     void plotResults(){
-      plt.plotComplexColor(objectWave, 0, 1, "recon_object_wave");
-      plt.plotComplexColor(objectWave, 0, 1, "recon_phase", 0, 0, 1);
-      plt.plotComplex(objectWave, MOD2, 0, 1, "recon_intensity",0,0,1);
+      plt.plotData(objectWave, HSV, 0, 1, "recon_object_wave", 0, 0, 1, "recon_object_wave");
+      plt.plotData(objectWave, HSV, 0, 1, "recon_phase", 0, 0, 1, "recon_phase");
+      plt.plotData(objectWave, MOD2, 0, 1, "recon_intensity", 0, 0, 1, 0);
       myFFT(objectWave, objectWave);
       //plt.plotComplex(objectWave, MOD, 1, sqrt(exposure/(30*row*column)), "obj_freq",1,0,1);
-      plt.plotComplex(objectWave, MOD2, 1, exposure/(9*row*column), "obj_freq.jpg",1,0,1);
-      plt.plotComplexColor(probeWave, 0, 1, "recon_pupil_wave");
-      plt.plotComplexColor(pupilpatternWave, 0, 1, "recon_probe_wave");
+      plt.plotData(objectWave, MOD2, 1, exposure/(9*row*column), "obj_freq.jpg", 1, 0, 1, 0);
+      plt.plotData(probeWave, HSV, 0, 1, "recon_pupil_wave", 0, 0, 1, "recon_pupil_wave");
+      plt.plotData(pupilpatternWave, HSV, 0, 1, "recon_probe_wave", 0, 0, 1, "recon_probe_wave");
       cudaConvertFO(objectWave);
       myCuDMalloc(complexFormat, lowres, (row/3)*(column/3));
       resize_cuda_image(row/3, column/3);
@@ -293,7 +293,7 @@ class ssptycho : public readConfig{
       plt.init(row/3, column/3);
       init_fft(row/3, column/3);
       myIFFT(lowres, lowres);
-      plt.plotComplexColor(lowres, 0, 1, "recon_lowres");
+      plt.plotData(lowres, HSV, 0, 1, "recon_lowres", 0, 0, 1, "recon_lowres");
     }
 
     void iterate(){
@@ -342,7 +342,7 @@ class ssptycho : public readConfig{
       createMask(ratios[4], d_spt, 1);
       myCuFree(d_spt);
 
-      plt.plotFloat(ratios[4], REAL, 1, 1, "reg_term", 0, 0, 1);
+      plt.plotData(ratios[4], REAL, 1, 1, "reg_term", 0, 0, 1, 0);
 
       getMod2(maxCache, grating);
       Real gratingMax = findMax(maxCache);
@@ -380,9 +380,9 @@ class ssptycho : public readConfig{
         applyNorm(probeWave, 1./sf);
         objMax = probeMax = sqrt(objMax*probeMax);
         multiply(esw, pupilpatternWave, objectWave);
-        if(iter == nIter-1) plt.plotComplexColor(esw, 0, 1, "recon_esw");
+        if(iter == nIter-1) plt.plotData(esw, HSV, 0, 1, "recon_esw", 0, 0, 1, "recon_esw");
         myFFT(esw, Fn);
-        if(iter == nIter-1) plt.plotComplex(Fn, MOD2, 1, exposure/(row*column), "recon_pattern.jpg", 1, 0, 1);
+        if(iter == nIter-1) plt.plotData(Fn, MOD2, 1, exposure/(row*column), "recon_pattern.jpg", 1, 0, 1, 0);
         applyModAccurate(Fn, pattern, beamstop, norm);
         myIFFT(Fn, Fn);
         applyNorm(Fn, norm);
@@ -412,7 +412,7 @@ class ssptycho : public readConfig{
           resize_cuda_image(row, column);
           pad(zernikeCrop, probeWave, pupilSize, pupilSize);
           if(iter == zernikeIter - 1) {
-            plt.plotComplexColor(probeWave, 0, 0.5, "probe_after_zernike");
+            plt.plotData(probeWave, HSV, 0, 0.5, "probe_after_zernike", 0, 0, 1, "probe_after_zernike");
           }
           multiply(pupilpatternWave, probeWave, grating);
           if(cancelFresnel) {
@@ -461,7 +461,7 @@ class ssptycho : public readConfig{
         }
         if(saveVideoEveryIter && iter % saveVideoEveryIter == 0) {
           plt.toVideo = vidhandle_object;
-          plt.plotComplexColor(objectWave, 0, 1, ("recon_object_"+to_string(iter)).c_str());
+          plt.plotData(objectWave, HSV, 0, 1, ("recon_object_"+to_string(iter)).c_str(), 0, 0, 1, ("recon_object_"+to_string(iter)).c_str());
           //plt.plotComplexColor(pupilpatternWave, 0, 1, ("recon_probe_"+to_string(iter)).c_str());
           plt.toVideo = -1;
         }
@@ -470,11 +470,11 @@ class ssptycho : public readConfig{
       if(runSim){
         resize_cuda_image(row, column);
         multiplyConj(objeff, objeff, objectWave_t);
-        plt.plotComplexColor(objeff, 0, 1, "phase_shift");
+        plt.plotData(objeff, HSV, 0, 1, "phase_shift", 0, 0, 1, "phase_shift");
         complexFormat sum = findSum(objeff);
         sum /= cabs(sum);
         applyNorm(objectWave_t, sum);
-        plt.plotComplexColor(objectWave_t, 0, 1, "input_object_wave");
+        plt.plotData(objectWave_t, HSV, 0, 1, "input_object_wave", 0, 0, 1, "input_object_wave");
       }
       fmt::println("Iterations complete.");
       if(saveVideoEveryIter){

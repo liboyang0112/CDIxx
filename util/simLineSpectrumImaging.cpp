@@ -33,17 +33,17 @@ int main(int argc, char* argv[]){
   int mrow, mcol;
   Real* refMask = readImage("mask.png", mrow, mcol);
   mwl.initRefs(refMask, mrow, mcol);
-  plt.plotComplex(objectWave, PHASE, 0, 1, "objp", 0, 0, 0);
-  plt.plotComplex(objectWave, MOD2, 0, 1, "obj", 0, 0, 0);
+  plt.plotData(objectWave, PHASE, 0, 1, "objp", 0, 0, 0, 0);
+  plt.plotData(objectWave, MOD2, 0, 1, "obj", 0, 0, 0, 0);
   init_fft(row, col);
   if(cfg.runSim) {
     mwl.assignRef(objectWave);
     mwl.generateMWLRefPattern(pattern);
     extendToComplex(pattern,cpattern);
     myFFT(cpattern, cpattern);
-    plt.plotComplex(cpattern, MOD, 1, 30, "mergedac", 0, 0, 0);
+    plt.plotData(cpattern, MOD, 1, 30, "mergedac", 0, 0, 0, 0);
     applyNorm(pattern, cfg.exposure);
     mwl.reconRefs(pattern);
-    plt.plotFloat(pattern, MOD, 0, 1, "pattern", 1, 0, 1);
+    plt.plotData(pattern, MOD, 0, 1, "pattern", 1, 0, 1, 0);
   }
 }

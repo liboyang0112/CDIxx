@@ -8,5 +8,5 @@ int main(){
   myCuDMalloc(complexFormat, image, row*col);
   createColorbar(image);
   plt.init(row, col);
-  plt.plotComplexColor(image, 0, 1, "colorBar", 0, 0);
+  plt.plotData(image, HSV, 0, 1, "colorBar", 0, 0, 1, "colorBar");
 }

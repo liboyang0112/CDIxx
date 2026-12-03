@@ -122,7 +122,7 @@ static complexFormat* buildLensTF(){
 static void plotWavefront(complexFormat* field, const char* label){
   Real mod2max = findMod2Max(field, N*N);
   Real decay = (mod2max > 0) ? 1.0 / sqrtf(mod2max) : 1.0;
-  plt.plotComplexColor(field, 0, decay, label, 0, 0);
+  plt.plotData(field, HSV, 0, decay, label, 0, 0, 1, label);
 }
 
 // d_lensTF is the global thin-lens transfer function buffer (device).
@@ -204,10 +204,10 @@ int main(){
   // Intensity-only view of the FT (amplitude, no phase color).
   Real detmax = findMod2Max(d_detPerfect, N*N);
   Real idcay = (detmax > 0) ? 1.0/sqrtf(detmax) : 1.0;
-  plt.plotComplex(d_detPerfect, MOD, 0, idcay, "3_detector_perfect_intensity.png", 1, 0, 1);
-  // Full phase color-wheel view (phaseOnly ignores amplitude) so the
+  plt.plotData(d_detPerfect, MOD, 0, idcay, "3_detector_perfect_intensity.png", 1, 0, 1, 0);
+  // Phase-only color wheel (PUREHSV: saturation forced to 1) so the
   // wavefront's phase structure is visible across the whole grid.
-  plt.plotComplexColor(d_detPerfect, 0, 1, "3_detector_perfect_phaseonly", 0, 0, 1);
+  plt.plotData(d_detPerfect, PUREHSV, 0, 1, "3_detector_perfect_phaseonly", 0, 0, 1, "3_detector_perfect_phaseonly");
 
   // --- direct-FFT reference for the perfect case (d1 = d2 = f) ------------
   // In this configuration the field at the detector is the Fourier transform
@@ -238,8 +238,8 @@ int main(){
   // Reference plots of the exact discrete FT.
   Real fftmax = findMod2Max(d_directFFT, N*N);
   Real ftdcay = (fftmax > 0) ? 1.0/sqrtf(fftmax) : 1.0;
-  plt.plotComplex(d_directFFT, MOD, 0, ftdcay, "5_direct_fft_intensity.png", 1, 0, 1);
-  plt.plotComplexColor(d_directFFT, 0, ftdcay, "5_direct_fft_color", 0, 0);
+  plt.plotData(d_directFFT, MOD, 0, ftdcay, "5_direct_fft_intensity.png", 1, 0, 1, 0);
+  plt.plotData(d_directFFT, HSV, 0, ftdcay, "5_direct_fft_color", 0, 0, 1, "5_direct_fft_color");
 
   // Normalized |detector - FFT|: where the paraxial pipeline deviates from the
   // exact discrete FT (concentrated at high spatial frequency / the edges).
@@ -249,7 +249,7 @@ int main(){
   applyNorm(d_int_det, 1.0 / maxDet);
   applyNorm(d_int_fft, 1.0 / maxFFT);
   add(d_diff, d_int_det, d_int_fft, -1.0);   // d_diff = det - fft
-  plt.plotFloat(d_diff, MOD, 0, 1, "6_diff_directfft_vs_perfect.png", 1, 0, 1);
+  plt.plotData(d_diff, MOD, 0, 1, "6_diff_directfft_vs_perfect.png", 1, 0, 1, 0);
 
   // --- floated (defocused) case (d1 != d2 != f) ----------------------------
   runPipeline(d_obj, d1_floated, d2_floated, d_detFloated);
@@ -257,7 +257,7 @@ int main(){
   plotWavefront(d_detFloated, "4_detector_floated");
   Real fmax = findMod2Max(d_detFloated, N*N);
   Real fdcay = (fmax > 0) ? 1.0/sqrtf(fmax) : 1.0;
-  plt.plotComplex(d_detFloated, MOD, 0, fdcay, "4_detector_floated_intensity.png", 1, 0, 1);
+  plt.plotData(d_detFloated, MOD, 0, fdcay, "4_detector_floated_intensity.png", 1, 0, 1, 0);
 
   fmt::println("Done. Wavefronts (color) and FT intensities written to:");
   fmt::println("  0_object.jpg / 1_at_lens_perfect.jpg / 2_after_lens_perfect.jpg");

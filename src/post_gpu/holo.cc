@@ -26,7 +26,7 @@ void holo::calcXCorrelation(bool doplot){
   myFFT((complexFormat*)patternWave_holo,(complexFormat*)patternWave_holo);
   applyNorm( (complexFormat*)patternWave_holo, 1./(row*column));
   applyMaskBar( (complexFormat*)patternWave_holo, xcorrelation_support, 0.5);
-  if(doplot) plt.plotComplex(patternWave_holo, MOD, 1, row*exposurepupil, "xcorrelation", 1, 0, 1);
+  if(doplot) plt.plotData(patternWave_holo, MOD, 1, row*exposurepupil, "xcorrelation", 1, 0, 1, 0);
   myIFFT((complexFormat*)patternWave_holo,(complexFormat*)patternWave_holo);
   getReal( xcorrelation, (complexFormat*)patternWave_holo);
 }
@@ -37,7 +37,7 @@ void holo::calcXCorrelationHalf(bool doplot){
   myFFT((complexFormat*)patternWave_holo,(complexFormat*)patternWave_holo);
   applyNorm( (complexFormat*)patternWave_holo, 1./(row*column));
   applySupportBarHalf( (complexFormat*)patternWave_holo, xcorrelation_support);
-  if(doplot) plt.plotComplex(patternWave_holo, MOD, 1, row*exposurepupil, "xcorrelation", 1, 0, 1);
+  if(doplot) plt.plotData(patternWave_holo, MOD, 1, row*exposurepupil, "xcorrelation", 1, 0, 1, 0);
   myIFFT((complexFormat*)patternWave_holo,(complexFormat*)patternWave_holo);  //OR*
 }
 void holo::initXCorrelation(){
@@ -59,16 +59,16 @@ void holo::initXCorrelation(){
   createMask( xcorrelation_support, cuda_spt, 1);
   myCuFree(cuda_spt);
   applyMaskBar( (complexFormat*)patternWave_holo, xcorrelation_support, 0.5);
-  plt.plotComplex(patternWave_holo, MOD, 1, row*exposurepupil, "xcorrelation_init", 1, 0, 1);
+  plt.plotData(patternWave_holo, MOD, 1, row*exposurepupil, "xcorrelation_init", 1, 0, 1, 0);
   myIFFT((complexFormat*)patternWave_holo,(complexFormat*)patternWave_holo);
-  plt.plotComplex(patternWave_holo, REAL, 1, exposurepupil, "xcorrspt", 1, 0, 1);
+  plt.plotData(patternWave_holo, REAL, 1, exposurepupil, "xcorrspt", 1, 0, 1, 0);
   getReal( xcorrelation, (complexFormat*)patternWave_holo);
 
   clearCuMem(support_holo,  memMngr.getSize(support_holo));
-  plt.plotComplex(objectWave, MOD2, 0, 1, "object_ref", 0, 0, 0);
+  plt.plotData(objectWave, MOD2, 0, 1, "object_ref", 0, 0, 0, 0);
   linearConst( support_holo, support_holo, 0, 1);
   dillate( (complexFormat*)objectWave, support_holo, row/oversampling-objrow-12, column/oversampling-objcol-18);
-  plt.plotFloat(support_holo, MOD, 0, 1, "holospt");
+  plt.plotData(support_holo, MOD, 0, 1, "holospt", 0, 0, 0, 0);
 }
 void holo::simulate(){
   if(runSim) readObjectWave();
@@ -87,13 +87,13 @@ void holo::simulate(){
     myFFT((complexFormat*)objectWave_holo, (complexFormat*)patternWave_holo);
     applyNorm((complexFormat*)patternWave_holo, 1./sqrt(row*column));
     getMod2( patternData_holo, (complexFormat*)patternWave_holo);
-    plt.plotComplex(objectWave_holo, MOD2, 0, 1, "holoIntensity");
-    plt.plotComplex(objectWave_holo, PHASE, 0, 1, "holoPhase");
+    plt.plotData(objectWave_holo, MOD2, 0, 1, "holoIntensity", 0, 0, 0, 0);
+    plt.plotData(objectWave_holo, PHASE, 0, 1, "holoPhase", 0, 0, 0, 0);
     clearCuMem(objectWave_holo,  sizeof(complexFormat)*row*column);
     clearCuMem(patternWave_holo,  sizeof(complexFormat)*row*column);
     if(simCCDbit) applyPoissonNoise_WO( patternData_holo, noiseLevel, devstates, 1./exposurepupil);
-    plt.plotFloat(patternData_holo, MOD, 1, exposurepupil, "holoPattern");
-    plt.plotFloat(patternData_holo, MOD, 1, exposurepupil, "holoPatternlogsim",1);
+    plt.plotData(patternData_holo, MOD, 1, exposurepupil, "holoPattern", 0, 0, 0, 0);
+    plt.plotData(patternData_holo, MOD, 1, exposurepupil, "holoPatternlogsim", 1, 0, 0, 0);
   }else{
     objrow = objcol = 90;
     resize_cuda_image(row, column);
@@ -113,7 +113,7 @@ void holo::simulate(){
   }else{
     prepareIter();
   }
-  plt.plotFloat(patternData_holo, MOD, 1, exposurepupil, "holoPatternlog",1, 0, 1);
+  plt.plotData(patternData_holo, MOD, 1, exposurepupil, "holoPatternlog", 1, 0, 1, 0);
   resize_cuda_image(row, column);
   init_cuda_image(rcolor, 1./exposurepupil);
   initXCorrelation();
@@ -162,22 +162,22 @@ void holo::iterate(){
     applyNorm( (complexFormat*)patternWave_obj, 1./sqrt(row*column));
   }
   bitMap( support_holo, support_holo);
-  plt.plotFloat(support_holo, MOD, 0, 1, "support", 0);
+  plt.plotData(support_holo, MOD, 0, 1, "support", 0, 0, 0, 0);
   myCuFree(d_gaussianKernel);
   myCuFree(cuda_objMod);
-  plt.plotComplex(objectWave_holo, MOD2, 0, 1, "object");
-  plt.plotComplex(objectWave_holo, PHASE, 0, 1, "object_phase");
+  plt.plotData(objectWave_holo, MOD2, 0, 1, "object", 0, 0, 0, 0);
+  plt.plotData(objectWave_holo, PHASE, 0, 1, "object_phase", 0, 0, 0, 0);
 }
 void holo::noniterative(){
   calcXCorrelationHalf(1);
-  plt.plotComplex(patternWave_holo, MOD2, 1, 1, "xcorr_pat", 1, 0, 1);
-  plt.plotComplex(patternWave, MOD2, 1, 1, "pat", 1, 0, 1);
+  plt.plotData(patternWave_holo, MOD2, 1, 1, "xcorr_pat", 1, 0, 1, 0);
+  plt.plotData(patternWave, MOD2, 1, 1, "pat", 1, 0, 1, 0);
   devideStar( (complexFormat*)patternWave_obj, (complexFormat*)patternWave, (complexFormat*)patternWave_holo);
   myIFFT((complexFormat*)patternWave_obj, (complexFormat*)objectWave_holo);
-  plt.plotComplex(patternWave_obj, MOD2, 1, exposurepupil, "object_pattern", 1, 0, 1);
+  plt.plotData(patternWave_obj, MOD2, 1, exposurepupil, "object_pattern", 1, 0, 1, 0);
   applyNorm( (complexFormat*)objectWave_holo, 1./sqrt(row*column));
   //cudaConvertFO((complexFormat*)objectWave_holo);
   plt.saveComplex(objectWave_holo, "object");
-  plt.plotComplex(objectWave_holo, MOD2, 0, 1, "object");
-  plt.plotComplex(objectWave_holo, PHASE, 0, 1, "object_phase");
+  plt.plotData(objectWave_holo, MOD2, 0, 1, "object", 0, 0, 0, 0);
+  plt.plotData(objectWave_holo, PHASE, 0, 1, "object_phase", 0, 0, 0, 0);
 }

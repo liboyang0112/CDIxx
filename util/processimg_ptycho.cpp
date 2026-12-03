@@ -42,7 +42,7 @@ void process_pair(Real* d_bkg, Real* d_sig, int row, int col,
     applyThreshold(d_bit, d_sig, max / 2);
     fmt::println("max = {:f}", max);
     plt.init(row, col);
-    plt.plotFloat(d_bit, MOD, 0, 1, "bit", 1, 0, 1);  // Only needed once
+    plt.plotData(d_bit, MOD, 0, 1, "bit", 1, 0, 1, 0);  // Only needed once
 
     complexFormat mid = findMiddle(d_bit, row * col);
     midx = mid.x * row;
@@ -112,8 +112,8 @@ void process_pair(Real* d_bkg, Real* d_sig, int row, int col,
   init_fft(finsize, finsize);
   myFFT(xc, xc);
 
-  plt.plotFloat(d_sig, MOD, 0, 1, (std::string(output_path) + "_logimage").c_str(), 1, 0, 1);
-  plt.plotComplex(xc, MOD2, 1, 1./finsize, (std::string(output_path) + "_autocorrelation").c_str(), 1, 0, 1);
+  plt.plotData(d_sig, MOD, 0, 1, (std::string(output_path) + "_logimage").c_str(), 1, 0, 1, 0);
+  plt.plotData(xc, MOD2, 1, 1./finsize, (std::string(output_path) + "_autocorrelation").c_str(), 1, 0, 1, 0);
   //initCub();
   //fmt::println("Summation: {}.", size_t(findSum(d_sig)*65535));
 

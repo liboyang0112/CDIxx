@@ -33,7 +33,7 @@ int main(){
     readImage("einstein.png", rows, cols, comps[0]);
     applyMask(comps[0], mask);
     plt.init(rows, cols);
-    plt.plotFloat(comps[0], MOD, 0, 1, "masked", 0, 0, 0);
+    plt.plotData(comps[0], MOD, 0, 1, "masked", 0, 0, 0, 0);
     for(int i = 0; i < ncomp; i++){
       paste(compressed, comps[0], colsc, 0, i*step_size, 0, (1 - Real(abs(ncomp-i*2-1))/ncomp)/3);
     }
@@ -41,7 +41,7 @@ int main(){
   }
   resize_cuda_image(rows,colsc);
   plt.init(rows, colsc);
-  plt.plotFloat(compressed, MOD, 0, 1, "compressed", 0, 0, 0);
+  plt.plotData(compressed, MOD, 0, 1, "compressed", 0, 0, 0, 0);
   //Start recovery
   int niter = 300;
   Real* residual = (Real*)memMngr.borrowSame(compressed);// y-Ax
@@ -69,9 +69,9 @@ int main(){
   }
   resize_cuda_image(rows,cols);
   plt.init(rows, cols);
-  for(int i = 0; i < ncomp; i++) plt.plotFloat(comps[i], MOD, 0, 3, ("recon" + std::to_string(i)).c_str(), 0, 0, 0);
+  for(int i = 0; i < ncomp; i++) plt.plotData(comps[i], MOD, 0, 3, ("recon" + std::to_string(i)).c_str(), 0, 0, 0, 0);
   resize_cuda_image(rows,colsc);
   plt.init(rows, colsc);
-  plt.plotFloat(residual, MOD, 0, 1, "residual", 1, 0, 1);
+  plt.plotData(residual, MOD, 0, 1, "residual", 1, 0, 1, 0);
   return 0;
 }

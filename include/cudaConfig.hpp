@@ -253,8 +253,6 @@ __device__ __host__
 #endif // CUDACC
  Real gaussian(Real x, Real y, Real sigma);
 void createPlaneWave(complexFormat* out, Real peakX, Real peakY, Real amp);
-void initTurboLUT();
-void applyColorMapGPU(const pixeltype* input, uint8_t* rgb);
 void grayToRGB(const pixeltype* input, uint8_t* rgb);
 // GPU RGB(3-byte) -> RGBA(4-byte) and Vulkan OPAQUE_FD import (defined in the GPU lib)
 void rgbToRGBA(const uint8_t* rgb, uint8_t* rgba);

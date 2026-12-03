@@ -48,17 +48,17 @@ int main(){
   // 1. Standard propagation (straight) — circular wavefront
   myCuDMalloc(complexFormat, d_straight, N*N);
   prop.angularSpectrumPropagate(d_pupil, d_straight);
-  plt.plotComplexColor(d_straight, 0, 1, "straight_color");
+  plt.plotData(d_straight, HSV, 0, 1, "straight_color", 0, 0, 1, "straight_color");
 
   // 2. Oblique propagation (k-vector rotation into surface frame)
   myCuDMalloc(complexFormat, d_oblique, N*N);
   prop.obliquePropagateFwd(d_pupil, d_oblique, theta);
 
-  plt.plotComplexColor(d_oblique, 0, 1, "oblique_color");
+  plt.plotData(d_oblique, HSV, 0, 1, "oblique_color", 0, 0, 1, "oblique_color");
 
   // 3. Intensity (amplitude only) — should be smooth Gaussian, no strips
-  plt.plotComplex(d_oblique, MOD, 0, 1, "oblique_intensity.png", 1, 0, 1);
-  plt.plotComplex(d_straight, MOD, 0, 1, "straight_intensity.png", 1, 0, 1);
+  plt.plotData(d_oblique, MOD, 0, 1, "oblique_intensity.png", 1, 0, 1, 0);
+  plt.plotData(d_straight, MOD, 0, 1, "straight_intensity.png", 1, 0, 1, 0);
 
   fmt::println("Done. Check output:");
   fmt::println("  straight_color.jpg  - complex color (circular wavefront)");

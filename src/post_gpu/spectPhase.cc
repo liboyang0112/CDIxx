@@ -133,7 +133,7 @@ void spectPhase::generateMWL(void* d_pattern, Real /*thickness*/){
     expandRef(d_support, d_ref, (uint32_t*)d_supportMap, row, column, row, column, amp);
     resize_cuda_image(row, column);
     plt.init(row, column);
-    plt.plotComplex(d_ref, MOD2, 1, 1., "debug", 0, 0, 0);
+    plt.plotData(d_ref, MOD2, 1, 1., "debug", 0, 0, 0, 0);
     exit(0);
     resize_cuda_image(thisrow, thiscol);
     pad(d_ref, d_amp, row, column);
