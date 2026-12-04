@@ -48,7 +48,7 @@ void CDI::allocateMem(){
   myCuMalloc(complexFormat, objectWave, sz);
   myCuMalloc(complexFormat, patternWave, sz);
   myCuMalloc(complexFormat, autoCorrelation, sz);
-  myCuMalloc(Real, patternData, sz);
+  if(!patternData) myCuMalloc(Real, patternData, sz);
   fmt::println("initializing cuda image");
   resize_cuda_image(row,column);
   init_cuda_image(rcolor,1./exposure);
@@ -92,8 +92,8 @@ void CDI::readPattern(){
     crop(pattern, patternData, rowtmp, coltmp);
     myCuFree(pattern);
   }else{
+    patternData = readImage(common.Pattern, row, column);
     allocateMem();
-    readImage(common.Pattern, row, column, patternData);
     Real maxs = findMax(patternData,row*column);
     if(maxs < 1e-7 || maxs!=maxs){
       fmt::println("max = {:f}", maxs);
@@ -143,7 +143,6 @@ void CDI::setPattern(Real* pattern){
   applyRandomPhase(patternWave, useBS?beamstop:NULL, devstates);
 }
 void CDI::init(){
-  allocateMem();
   if(useBS){
     if(BSimage[0] != '\0'){
       int r,c;

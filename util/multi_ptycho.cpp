@@ -870,6 +870,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         }
       }
     void readPattern(){
+      Real* first_pat = readImage((outputDir + string(common.Pattern) + "0.bin").c_str(), row, column);
       jump = 22;
       broadBand_constRatio::init_flatspectrum(row, column, 2, true);
       plt.init(row,column, outputDir);
@@ -885,8 +886,8 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       }
       for(int i = 0; i < nscan; i++){
         string fn = (outputDir + string(common.Pattern) + to_string(i) + ".bin");
-        if(!patterns[i]) patterns[i] = readImage(fn.c_str(), row, column);
-        else readImage(fn.c_str(), row, column, patterns[i]);
+        if(i == 0) patterns[0] = first_pat; 
+        else patterns[i] = readImage(fn.c_str(), row, column, patterns[i]);
         cudaConvertFO(patterns[i]);
         applyNorm(patterns[i], 1./exposure);
         if(i % 10 == 0)

@@ -881,6 +881,7 @@ class ptycho : public readConfig{
       plt.saveComplex(objectWave, "ptycho_afterIterwave");
     }
     void readPattern(){
+      Real* d_first = readImage((outputDir + string(common.Pattern) + "0" + ".bin").c_str(), row, column);
       plt.init(row,column, outputDir);
       init_fft(row,column);
       sz = row*column*sizeof(Real);
@@ -894,9 +895,8 @@ class ptycho : public readConfig{
       }
       I2 = 0;
       for(int i = 0; i < nscan; i++){
-        string fn = (outputDir + string(common.Pattern) + to_string(i) + ".bin");
-        if(!patterns[i]) patterns[i] = readImage(fn.c_str(), row, column);
-        else readImage(fn.c_str(), row, column, patterns[i]);
+        if(i==0) patterns[0] = d_first;
+        else patterns[i] = readImage((outputDir + string(common.Pattern) + to_string(i) + ".bin").c_str(), row, column);
         cudaConvertFO(patterns[i]);
         applyNorm(patterns[i], 1./exposure);
         I2 += findSum(patterns[i]);
