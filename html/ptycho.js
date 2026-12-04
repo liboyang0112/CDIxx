@@ -37,6 +37,22 @@ function loadImage() {
             img.src = path + imgId + ".jpg?t=" + timestamp;
         }
     });
+
+    // Load probe propagation video
+    const probeVideo = document.getElementById('probePropagateVideo');
+    const probeWrapper = document.getElementById('probeVideoWrapper');
+    if (probeVideo && probeWrapper) {
+        probeVideo.src = path + 'probe_propagate.mp4?t=' + timestamp;
+        probeWrapper.style.display = 'block';
+        const FPS = 4;
+        const STEP_UM = 100;  // microns per frame
+        probeVideo.addEventListener('timeupdate', () => {
+            const frame = Math.floor(probeVideo.currentTime * FPS) + 1;
+            document.getElementById('probeFrameNum').textContent = frame;
+            document.getElementById('probeFrameDist').textContent = (frame - 1) * STEP_UM;
+        });
+    }
+
     displayDiagnosticImages(outputName);
     showNotification('Images loaded from output directory', 'success');
 }

@@ -312,6 +312,16 @@
               <img id="ptycho_afterIterwave" width="220" alt="Wave After Iteration">
               <img id="ptycho_probe_afterIter" width="220" alt="Probe After Iteration">
             </div>
+            <div class="section-title">Probe Propagation</div>
+            <div style="display: none; margin: 10px 0; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; max-width: 500px;" id="probeVideoWrapper">
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #f5f5f5; border-bottom: 1px solid #ddd;">
+                <span style="font-size: 13px; color: #666;">Probe propagation</span>
+                <span id="probeFrameInfo" style="font-size: 13px; font-family: monospace; color: #333;">
+                  Frame: <span id="probeFrameNum">0</span> &nbsp;|&nbsp; z: <span id="probeFrameDist">0</span> µm
+                </span>
+              </div>
+              <video id="probePropagateVideo" width="100%" controls style="display: block;"></video>
+            </div>
 
             <div class="footer-note">
               <p>Ptychography Reconstruction System &copy; 2026 | Version 1.0.0</p>
