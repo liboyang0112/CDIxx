@@ -58,6 +58,18 @@ readConfig::readConfig(const char* configfile){
     INTVAR(getValint);
     REALVAR(getValfloat);
     STRVAR(getValstring);
+    // Parameters that live in the optional "ptycho" config section (used only by
+    // the ptycho programs). Lookup order per key: "ptycho" section first, then
+    // "Job" as a backward-compatible fallback for older config files.
+    config_setting_t *Ptycho = config_lookup(cfg,"ptycho");
+#define getPtychoBool(x,y) { int tmpb = x; if(Ptycho && config_setting_lookup_bool(Ptycho, #x, &tmpb)) {} else if (config_setting_lookup_bool(Job, #x, &tmpb)) {} x = tmpb; }
+#define getPtychoInt(x,y) { if(Ptycho && config_setting_lookup_int(Ptycho, #x, &x)) {} else if (config_setting_lookup_int(Job, #x, &x)) {} }
+#define getPtychoVal(x,y) { if(Ptycho && config_setting_lookup_float(Ptycho, #x, &x)) {} else if (Ptycho && config_setting_lookup_int(Ptycho, #x, &tmp)) { x = tmp; } else if (config_setting_lookup_float(Job, #x, &x)) {} else if (config_setting_lookup_int(Job, #x, &tmp)) { x = tmp; } }
+#define getPtychoStr(x,y) { if(!Ptycho || !config_setting_lookup_string(Ptycho, #x, &x)) { config_setting_lookup_string(Job, #x, &x); } }
+    PTYCHOBOOLVAR(getPtychoBool)
+    PTYCHOINTVAR(getPtychoInt)
+    PTYCHOREALVAR(getPtychoVal)
+    PTYCHOSTRVAR(getPtychoStr)
 }
 void readConfig::print(){
 fmt::print("common Intensity={}\n", common.Intensity);
@@ -69,14 +81,22 @@ fmt::print("pupil Phase={}\n", pupil.Phase);
 fmt::print("pupil restart={}\n", pupil.restart);
 fmt::print("pupil Pattern={}\n", pupil.Pattern);
 
-#define PRINTBOOL(x, y) fmt::print("bool: {} = {}  (default = {})\n", #x, x, y);
-#define PRINTINT(x, y)  fmt::print("int: {} = {}  (default = {})\n", #x, x, y);
-#define PRINTREAL(x, y) fmt::print("float: {} = {}  (default = {})\n", #x, x, y);
-#define PRINTSTR(x, y)  fmt::print("string: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTBOOL(x, y) fmt::print("Job: bool: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTINT(x, y) fmt::print("Job: int: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTREAL(x, y) fmt::print("Job: float: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTSTR(x, y) fmt::print("Job: string: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTPTYCHOBOOL(x, y) fmt::print("ptycho: bool: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTPTYCHOINT(x, y) fmt::print("ptycho: int: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTPTYCHOREAL(x, y) fmt::print("ptycho: float: {} = {}  (default = {})\n", #x, x, y);
+#define PRINTPTYCHOSTR(x, y) fmt::print("ptycho: string: {} = {}  (default = {})\n", #x, x, y);
   BOOLVAR(PRINTBOOL)
     INTVAR(PRINTINT)
     REALVAR(PRINTREAL)
     STRVAR(PRINTSTR)
+    PTYCHOBOOLVAR(PRINTPTYCHOBOOL)
+    PTYCHOINTVAR(PRINTPTYCHOINT)
+    PTYCHOREALVAR(PRINTPTYCHOREAL)
+    PTYCHOSTRVAR(PRINTPTYCHOSTR)
 }
 
 AlgoParser::AlgoParser(const char* f){

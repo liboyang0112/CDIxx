@@ -6,10 +6,14 @@ extern void reflCorrectKernel(Real* input, Real* output, Real* beamstop, float s
 extern void reflSimulateKernel(Real* input, Real* output, float sin_t, float cos_t, float a);
 extern void reflCorrectSineKernel(Real* input, Real* output, Real* beamstop, float sin_t, float cos_t, float a);
 extern void reflSimulateSineKernel(Real* input, Real* output, float sin_t, float cos_t, float a);
+extern void reflSimulateAnisoKernel(Real* input, Real* output, float sin_t, float cos_t, float a);
+extern void reflCorrectAnisoKernel(Real* input, Real* output, Real* beamstop, float sin_t, float cos_t, float a);
+extern void reflCorrectSineAnisoKernel(Real* input, Real* output, Real* beamstop, float sin_t, float cos_t, float a);
+extern void reflSimulateSineAnisoKernel(Real* input, Real* output, float sin_t, float cos_t, float a);
 extern void ewaldCorrectKernel(Real* input, Real* output, Real* beamstop, float a, float centerPx, float centerPy);
 extern void ewaldSimulateKernel(Real* input, Real* output, float a, float centerPx, float centerPy);
 
-void reflCorrectToRegular(Real* tilted, Real* regular, Real** beamstop, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens){
+void reflCorrectToRegular(Real* tilted, Real* regular, Real** beamstop, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens, int aniso){
   Real tiltRad = tiltDeg * M_PI / 180.0;
   resize_cuda_image(row, column);
   if(!(*beamstop)){
@@ -20,21 +24,31 @@ void reflCorrectToRegular(Real* tilted, Real* regular, Real** beamstop, Real til
     myFree(h_ones);
   }
   if(useSineLens){
-    reflCorrectSineKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    if(aniso)
+      reflCorrectSineAnisoKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    else
+      reflCorrectSineKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
   } else {
-    reflCorrectKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad),
-                      pixelSize/distance);
+    if(aniso)
+      reflCorrectAnisoKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    else
+      reflCorrectKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
   }
 }
 
-void reflSimulateTilted(Real* regular, Real* tilted, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens){
+void reflSimulateTilted(Real* regular, Real* tilted, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens, int aniso){
   Real tiltRad = tiltDeg * M_PI / 180.0;
   resize_cuda_image(row, column);
   if(useSineLens){
-    reflSimulateSineKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    if(aniso)
+      reflSimulateSineAnisoKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    else
+      reflSimulateSineKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
   } else {
-    reflSimulateKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad),
-                       pixelSize/distance);
+    if(aniso)
+      reflSimulateAnisoKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    else
+      reflSimulateKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
   }
 }
 

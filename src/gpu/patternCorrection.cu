@@ -193,6 +193,192 @@ cuFunc(reflSimulateSineKernel, (Real* input, Real* output,
                 + wc2*input[r*cuda_column+c0+2] + wc3*input[r*cuda_column+c0+3];
 })
 
+// === Anisotropic + periodic variants for tilted sample correction ===
+// Same physics as isotropic versions but with:
+//   - a_grid = a * cos_t (compressed k-space Q-spacing from stretched object pixels)
+//   - Periodic boundary wrapping instead of zero-OOB
+
+// Aniso Simulate (grid->detector): detector pixel -> Q -> aniso grid index, periodic wrap
+cuFunc(reflSimulateAnisoKernel, (Real* input, Real* output,
+                             float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float hx = (c - cuda_column/2.0f) * a;
+  float hy = (r - cuda_row/2.0f) * a;
+  float s = sqrtf(1.0f + hx*hx + hy*hy);
+
+  float Qx = (cos_t*hx + sin_t) / s - sin_t;
+  float Qy = hy / s;
+
+  float a_grid = a * cos_t;
+  float mc = Qx / a_grid + cuda_column/2.0f;
+  float mr = Qy / a + cuda_row/2.0f;
+
+  int r0_raw = (int)floorf(mr) - 1, c0_raw = (int)floorf(mc) - 1;
+  float fr = mr - (float)(int)floorf(mr), fc = mc - (float)(int)floorf(mc);
+
+  // Periodic wrap
+  int rw[4], cw[4];
+  for(int j = 0; j < 4; j++){
+    rw[j] = ((r0_raw + j) % cuda_row + cuda_row) % cuda_row;
+    cw[j] = ((c0_raw + j) % cuda_column + cuda_column) % cuda_column;
+  }
+
+  float wr0 = 0.5f*(-fr + 2*fr*fr - fr*fr*fr);
+  float wr1 = 0.5f*(2 - 5*fr*fr + 3*fr*fr*fr);
+  float wr2 = 0.5f*(fr + 4*fr*fr - 3*fr*fr*fr);
+  float wr3 = 0.5f*(-fr*fr + fr*fr*fr);
+  float wc0 = 0.5f*(-fc + 2*fc*fc - fc*fc*fc);
+  float wc1 = 0.5f*(2 - 5*fc*fc + 3*fc*fc*fc);
+  float wc2 = 0.5f*(fc + 4*fc*fc - 3*fc*fc*fc);
+  float wc3 = 0.5f*(-fc*fc + fc*fc*fc);
+
+  float sum = 0;
+  sum += wr0*(wc0*input[rw[0]*cuda_column+cw[0]] + wc1*input[rw[0]*cuda_column+cw[1]] + wc2*input[rw[0]*cuda_column+cw[2]] + wc3*input[rw[0]*cuda_column+cw[3]]);
+  sum += wr1*(wc0*input[rw[1]*cuda_column+cw[0]] + wc1*input[rw[1]*cuda_column+cw[1]] + wc2*input[rw[1]*cuda_column+cw[2]] + wc3*input[rw[1]*cuda_column+cw[3]]);
+  sum += wr2*(wc0*input[rw[2]*cuda_column+cw[0]] + wc1*input[rw[2]*cuda_column+cw[1]] + wc2*input[rw[2]*cuda_column+cw[2]] + wc3*input[rw[2]*cuda_column+cw[3]]);
+  sum += wr3*(wc0*input[rw[3]*cuda_column+cw[0]] + wc1*input[rw[3]*cuda_column+cw[1]] + wc2*input[rw[3]*cuda_column+cw[2]] + wc3*input[rw[3]*cuda_column+cw[3]]);
+  output[index] = sum;
+})
+
+// Aniso Correct (detector->grid): grid pixel -> Q via a_grid, invert tilt, periodic wrap
+cuFunc(reflCorrectAnisoKernel, (Real* input, Real* output, Real* beamstop,
+                            float sin_t, float cos_t, float a),
+       (input, output, beamstop, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float a_grid = a * cos_t;
+  float Qx = (c - cuda_column/2.0f) * a_grid;
+  float Qy = (r - cuda_row/2.0f) * a;
+
+  // Fixed-point inversion: hx = ((Qx+sin_t)*s - sin_t)/cos_t, hy = Qy*s
+  float hx = Qx / cos_t, hy = Qy;
+  float s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+  s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+  s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+
+  float mc = hx / a + cuda_column/2.0f;
+  float mr = hy / a + cuda_row/2.0f;
+
+  int r0_raw = (int)floorf(mr) - 1, c0_raw = (int)floorf(mc) - 1;
+  float fr = mr - (float)(int)floorf(mr), fc = mc - (float)(int)floorf(mc);
+
+  // Periodic wrap
+  int rw[4], cw[4];
+  for(int j = 0; j < 4; j++){
+    rw[j] = ((r0_raw + j) % cuda_row + cuda_row) % cuda_row;
+    cw[j] = ((c0_raw + j) % cuda_column + cuda_column) % cuda_column;
+  }
+
+  float wr0 = 0.5f*(-fr + 2*fr*fr - fr*fr*fr);
+  float wr1 = 0.5f*(2 - 5*fr*fr + 3*fr*fr*fr);
+  float wr2 = 0.5f*(fr + 4*fr*fr - 3*fr*fr*fr);
+  float wr3 = 0.5f*(-fr*fr + fr*fr*fr);
+  float wc0 = 0.5f*(-fc + 2*fc*fc - fc*fc*fc);
+  float wc1 = 0.5f*(2 - 5*fc*fc + 3*fc*fc*fc);
+  float wc2 = 0.5f*(fc + 4*fc*fc - 3*fc*fc*fc);
+  float wc3 = 0.5f*(-fc*fc + fc*fc*fc);
+
+  float sum = 0;
+  sum += wr0*(wc0*input[rw[0]*cuda_column+cw[0]] + wc1*input[rw[0]*cuda_column+cw[1]] + wc2*input[rw[0]*cuda_column+cw[2]] + wc3*input[rw[0]*cuda_column+cw[3]]);
+  sum += wr1*(wc0*input[rw[1]*cuda_column+cw[0]] + wc1*input[rw[1]*cuda_column+cw[1]] + wc2*input[rw[1]*cuda_column+cw[2]] + wc3*input[rw[1]*cuda_column+cw[3]]);
+  sum += wr2*(wc0*input[rw[2]*cuda_column+cw[0]] + wc1*input[rw[2]*cuda_column+cw[1]] + wc2*input[rw[2]*cuda_column+cw[2]] + wc3*input[rw[2]*cuda_column+cw[3]]);
+  sum += wr3*(wc0*input[rw[3]*cuda_column+cw[0]] + wc1*input[rw[3]*cuda_column+cw[1]] + wc2*input[rw[3]*cuda_column+cw[2]] + wc3*input[rw[3]*cuda_column+cw[3]]);
+  output[index] = sum;
+})
+
+// Aniso Sine Correct (detector->grid): Newton solve with a_grid, periodic wrap in x
+cuFunc(reflCorrectSineAnisoKernel, (Real* input, Real* output, Real* beamstop,
+                                float sin_t, float cos_t, float a),
+       (input, output, beamstop, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float a_grid = a * cos_t;
+  float target = (c - cuda_column/2.0f) * a_grid;
+  float v = (r - cuda_row/2.0f) * a;
+
+  // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
+  float u = target / cos_t;
+  float w = sqrtf(1.0f - u*u - v*v);
+  if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
+  float f = cos_t*u + sin_t*(1.0f-w) - target;
+  float fp = cos_t + sin_t*u/w;
+  u -= f/fp;
+  w = sqrtf(1.0f - u*u - v*v);
+  if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
+  f = cos_t*u + sin_t*(1.0f-w) - target;
+  fp = cos_t + sin_t*u/w;
+  u -= f/fp;
+
+  float mc = u/a + cuda_column/2.0f;
+  int c0_raw = (int)floorf(mc) - 1;
+  float fc = mc - (float)(int)floorf(mc);
+
+  // Periodic wrap in x only (row passthrough for sine lens)
+  int cw[4];
+  for(int j = 0; j < 4; j++)
+    cw[j] = ((c0_raw + j) % cuda_column + cuda_column) % cuda_column;
+
+  float wc0 = 0.5f*(-fc + 2*fc*fc - fc*fc*fc);
+  float wc1 = 0.5f*(2 - 5*fc*fc + 3*fc*fc*fc);
+  float wc2 = 0.5f*(fc + 4*fc*fc - 3*fc*fc*fc);
+  float wc3 = 0.5f*(-fc*fc + fc*fc*fc);
+
+  output[index] = wc0*input[r*cuda_column+cw[0]] + wc1*input[r*cuda_column+cw[1]]
+                + wc2*input[r*cuda_column+cw[2]] + wc3*input[r*cuda_column+cw[3]];
+})
+
+// Aniso Sine Simulate (grid->detector): explicit mapping with a_grid, periodic wrap in x
+cuFunc(reflSimulateSineAnisoKernel, (Real* input, Real* output,
+                                 float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float u = (c - cuda_column/2.0f) * a;
+  float v = (r - cuda_row/2.0f) * a;
+  float w2 = 1.0f - u*u - v*v;
+  if(w2 <= 0.0f){ output[index] = 0; return; }
+  float w = sqrtf(w2);
+
+  float a_grid = a * cos_t;
+  float mc = (cos_t*u + sin_t*(1.0f-w)) / a_grid + cuda_column/2.0f;
+
+  int c0_raw = (int)floorf(mc) - 1;
+  float fc = mc - (float)(int)floorf(mc);
+
+  // Periodic wrap in x only
+  int cw[4];
+  for(int j = 0; j < 4; j++)
+    cw[j] = ((c0_raw + j) % cuda_column + cuda_column) % cuda_column;
+
+  float wc0 = 0.5f*(-fc + 2*fc*fc - fc*fc*fc);
+  float wc1 = 0.5f*(2 - 5*fc*fc + 3*fc*fc*fc);
+  float wc2 = 0.5f*(fc + 4*fc*fc - 3*fc*fc*fc);
+  float wc3 = 0.5f*(-fc*fc + fc*fc*fc);
+
+  output[index] = wc0*input[r*cuda_column+cw[0]] + wc1*input[r*cuda_column+cw[1]]
+                + wc2*input[r*cuda_column+cw[2]] + wc3*input[r*cuda_column+cw[3]];
+})
+
 // === Ewald sphere curvature correction (no tilt) ===
 // correctToRegular: detector (curved) -> regular grid, with s^2 Jacobian weight
 cuFunc(ewaldCorrectKernel, (Real* input, Real* output, Real* beamstop, float a, float centerPx, float centerPy), (input, output, beamstop, a, centerPx, centerPy), {

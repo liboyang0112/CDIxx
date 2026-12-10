@@ -429,6 +429,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
       }
       //plt.toVideo = vidhandle_probe;
       //plt.plotComplexColor(d_output, 0, 1, ("recon_mono"+to_string(iter)).c_str(), 1);
+      plt.toVideo = vidhandle_probe;
       plt.plotData(d_output, MOD, 0, 1, ("recon_mono"+to_string(iter)).c_str(), 1, 0, 1, 0);
       plt.toVideo = -1;
     }

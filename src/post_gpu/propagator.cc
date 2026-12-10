@@ -8,6 +8,7 @@
 void multiplyPatternPhase_Device(complexFormat* amp, Real r_d_lambda, Real d_r_lambda); //cuda functions
 void multiplyFresnelPhase_Device(complexFormat* amp, Real phaseFactor); //cuda functions
 void obliqueRotatePhase(complexFormat* input, complexFormat* output, Real a, Real b, Real sinT, Real cosT, int sign); //cuda functions
+void obliqueRotatePhaseAniso(complexFormat* input, complexFormat* output, Real a, Real b, Real sinT, Real cosT, int sign, int zeropad); //cuda functions — anisotropic pixel (circular probe)
 
 
 void propagator::multiplyPatternPhase(complexFormat* amp){
@@ -50,26 +51,57 @@ void propagator::angularSpectrumPropagateReverse(complexFormat* input, complexFo
 }
 
 void propagator::obliquePropagateFwd(complexFormat* input, complexFormat* output, Real thetaRad){
+  cudaConvertFO(input);   // center Gaussian at origin before FFT to avoid checkerboard phase
   myFFT(input, output);
   applyNorm(output, 1./(row*column));
   cudaConvertFO(output);
   Real lambda_over_imagesize = lambda/(pixelsize*row);
-  Real a = 2*M_PI*distance/lambda;
+  Real a = 2*M_PI*distance/lambda;   // match standard angular spectrum: a=2pi*D/lambda
   Real b = lambda_over_imagesize*lambda_over_imagesize;
   obliqueRotatePhase(output, input, a, b, sinf(thetaRad), cosf(thetaRad), +1);
   cudaConvertFO(input);
   myIFFT(input, output);
+  cudaConvertFO(output);   // fftshift output so DC is centered for display
+}
+void propagator::obliquePropagateBwd(complexFormat* input, complexFormat* output, Real thetaRad){
+  cudaConvertFO(input);   // center Gaussian at origin before FFT to avoid checkerboard phase
+  myFFT(input, output);
+  applyNorm(output, 1./(row*column));
+  cudaConvertFO(output);
+  Real lambda_over_imagesize = lambda/(pixelsize*row);
+  Real a = 2*M_PI*distance/lambda;   // match standard angular spectrum: a=2pi*D/lambda
+  Real b = lambda_over_imagesize*lambda_over_imagesize;
+  obliqueRotatePhase(output, input, a, b, sinf(thetaRad), cosf(thetaRad), -1);
+  cudaConvertFO(input);
+  myIFFT(input, output);
+  cudaConvertFO(output);   // fftshift output so DC is centered for display
 }
 
-void propagator::obliquePropagateBwd(complexFormat* input, complexFormat* output, Real thetaRad){
+void propagator::obliquePropagateFwdAniso(complexFormat* input, complexFormat* output, Real thetaRad, int zeropad){
+  cudaConvertFO(input);
   myFFT(input, output);
   applyNorm(output, 1./(row*column));
   cudaConvertFO(output);
   Real lambda_over_imagesize = lambda/(pixelsize*row);
   Real a = 2*M_PI*distance/lambda;
   Real b = lambda_over_imagesize*lambda_over_imagesize;
-  obliqueRotatePhase(output, input, a, b, sinf(thetaRad), cosf(thetaRad), -1);
+  obliqueRotatePhaseAniso(output, input, a, b, sinf(thetaRad), cosf(thetaRad), +1, zeropad);
   cudaConvertFO(input);
   myIFFT(input, output);
+  cudaConvertFO(output);
+}
+
+void propagator::obliquePropagateBwdAniso(complexFormat* input, complexFormat* output, Real thetaRad, int zeropad){
+  cudaConvertFO(input);
+  myFFT(input, output);
+  applyNorm(output, 1./(row*column));
+  cudaConvertFO(output);
+  Real lambda_over_imagesize = lambda/(pixelsize*row);
+  Real a = 2*M_PI*distance/lambda;
+  Real b = lambda_over_imagesize*lambda_over_imagesize;
+  obliqueRotatePhaseAniso(output, input, a, b, sinf(thetaRad), cosf(thetaRad), -1, zeropad);
+  cudaConvertFO(input);
+  myIFFT(input, output);
+  cudaConvertFO(output);
 }
 

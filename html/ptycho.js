@@ -20,7 +20,7 @@ if (document.getElementById('recon_pupil_proj')) {
 }
 
 // ==================== Load Images ====================
-function loadImage() {
+function loadImage(skipDiag) {
     const outputName = document.getElementById('ptychoOutputName').value?.trim();
     if (!outputName) {
         showNotification('Please enter output directory name', 'error');
@@ -45,15 +45,15 @@ function loadImage() {
         probeVideo.src = path + 'probe_propagate.mp4?t=' + timestamp;
         probeWrapper.style.display = 'block';
         const FPS = 4;
-        const STEP_UM = 100;  // microns per frame
+        const STEP_UM = 20;  // microns per frame
         probeVideo.addEventListener('timeupdate', () => {
             const frame = Math.floor(probeVideo.currentTime * FPS) + 1;
             document.getElementById('probeFrameNum').textContent = frame;
-            document.getElementById('probeFrameDist').textContent = (frame - 1) * STEP_UM;
+            document.getElementById('probeFrameDist').textContent = frame * STEP_UM;
         });
     }
 
-    displayDiagnosticImages(outputName);
+    if (!skipDiag) displayDiagnosticImages(outputName);
     showNotification('Images loaded from output directory', 'success');
 }
 
@@ -197,11 +197,19 @@ function displayDiagnosticImages(outputDir) {
     fetch(url_cmd, { method: 'POST', body: cmd })
         .then(response => response.text())
         .then(data => {
-            const files = data.trim().split('\n').filter(f => f && f.trim());
+            let files = data.trim().split('\n').filter(f => f && f.trim());
             if (files.length === 0) {
                 container.innerHTML = '<div class="empty-state">No diagnostic images found</div>';
                 return;
             }
+            // Show only 3 representative pairs (first, middle, last)
+            const logFiles = files.filter(f => f.endsWith('_logimage.jpg'));
+            const autoFiles = files.filter(f => f.endsWith('_autocorrelation.jpg'));
+            const pick = (arr) => {
+                if (arr.length <= 3) return arr;
+                return [arr[0], arr[Math.floor(arr.length / 2)], arr[arr.length - 1]];
+            };
+            files = [...pick(logFiles), ...pick(autoFiles)];
             container.innerHTML = files.map(file => {
                 const filename = file.split('/').pop();
                 const fullPath = `${repo}${workpath}/${outputDir}/${filename}`;
@@ -320,7 +328,7 @@ function onReconstructionComplete(btnId) {
     const outputName = document.getElementById('ptychoOutputName').value || 'out';
     showFallbackVideoMJPEG('ptychoStreamImg', 'ptychoStream',
         repo + workpath + '/' + outputName + '/recon_object.mp4');
-    loadImage();
+    loadImage(true);
     showNotification('Reconstruction completed', 'success');
 }
 

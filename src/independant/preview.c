@@ -476,7 +476,7 @@ static int setupCommandState(struct PreviewContext* p) {
 
   memset(&p->copyRegion, 0, sizeof(p->copyRegion));
   p->copyRegion.bufferOffset = 0;
-  p->copyRegion.bufferImageHeight = p->imgHeight;
+  p->copyRegion.bufferImageHeight = p->imgWidth;  // buffer stride = cols (texels per row)
   p->copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   p->copyRegion.imageSubresource.layerCount = 1;
   p->copyRegion.imageExtent.width = p->imgWidth;
@@ -920,8 +920,8 @@ static void* renderLoop(void* arg) {
 static void* initPreview(const char* windowname, int row, int col, int mode) {
   struct PreviewContext* p = (struct PreviewContext*)calloc(1, sizeof(struct PreviewContext));
   strncpy(p->windowName, windowname, sizeof(p->windowName) - 1);
-  p->imgWidth = row;
-  p->imgHeight = col;
+  p->imgWidth = col;   // horizontal extent = columns
+  p->imgHeight = row;  // vertical extent = rows
   p->mode = mode;
   p->active = 1;
   p->sharedFd = -1;

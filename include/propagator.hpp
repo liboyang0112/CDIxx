@@ -20,5 +20,7 @@ class propagator{
     void angularSpectrumPropagateReverse(complexFormat* input, complexFormat* output);
     void obliquePropagateFwd(complexFormat* input, complexFormat* output, Real thetaRad);
     void obliquePropagateBwd(complexFormat* input, complexFormat* output, Real thetaRad);
+    void obliquePropagateFwdAniso(complexFormat* input, complexFormat* output, Real thetaRad, int zeropad = 0);
+    void obliquePropagateBwdAniso(complexFormat* input, complexFormat* output, Real thetaRad, int zeropad = 0);
 };
 #endif

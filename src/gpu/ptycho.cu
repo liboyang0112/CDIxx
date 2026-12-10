@@ -1,48 +1,45 @@
 #include "cudaDefs_h.cu"
 #include "cuComplex.h"
 #include <curand_kernel.h>
+#include "ptycho.hpp"
 
-#define ALPHA 0.3
-#define SIGMA 1e-5
-#define BETA 0.5
-#define DELTA 1e-3
-
-cuFunc(multiplyProbe,(complexFormat* object, complexFormat* probe, complexFormat* U, int shiftx, int shifty, int objrow, int objcol, complexFormat *window = 0),(object,probe,U,shiftx,shifty,objrow,objcol,window),{
+cuFunc(multiplyProbe,(complexFormat* object, complexFormat* probe, complexFormat* U, WindowParams w, complexFormat *window),(object,probe,U,w,window),{
   cudaIdx();
   cuComplex tmp;
-  if(x+shiftx >= objrow || y+shifty >= objcol || x+shiftx < 0 || y+shifty < 0) tmp.x = tmp.y = 0;
-  else tmp =  object[(x+shiftx)*objcol+y+shifty];
+  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) tmp.x = tmp.y = 0;
+  else tmp =  object[(x+w.shiftx)*w.objcol+y+w.shifty];
   if(window) window[index] = tmp;
   U[index] = cuCmulf(probe[index], tmp);
 })
 
-cuFunc(getWindow,(complexFormat* object, int shiftx, int shifty, int objrow, int objcol, complexFormat *window),(object,shiftx,shifty,objrow,objcol,window),{
+cuFunc(getWindow,(complexFormat* object, WindowParams w, complexFormat *window),(object,w,window),{
   cudaIdx();
   cuComplex tmp;
-  if(x+shiftx >= objrow || y+shifty >= objcol || x+shiftx < 0 || y+shifty < 0) tmp.x = tmp.y = 0;
-  else tmp =  object[(x+shiftx)*objcol+y+shifty];
+  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) tmp.x = tmp.y = 0;
+  else tmp =  object[(x+w.shiftx)*w.objcol+y+w.shifty];
   window[index] = tmp;
 })
 
-cuFunc(updateWindow,(complexFormat* object, int shiftx, int shifty, int objrow, int objcol, complexFormat *window),(object,shiftx,shifty,objrow,objcol,window),{
+cuFunc(updateWindow,(complexFormat* object, WindowParams w, complexFormat *window),(object,w,window),{
   cudaIdx();
-  if(x+shiftx >= objrow || y+shifty >= objcol || x+shiftx < 0 || y+shifty < 0) return;
-  object[(x+shiftx)*objcol+y+shifty] = window[index];
+  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) return;
+  object[(x+w.shiftx)*w.objcol+y+w.shifty] = window[index];
 })
 
-cuFunc(addWindow,(complexFormat* object, int shiftx, int shifty, int objrow, int objcol, complexFormat *window, Real norm),(object,shiftx,shifty,objrow,objcol,window, norm),{
+cuFunc(addWindow,(complexFormat* object, WindowParams w, complexFormat *window),(object,w,window),{
   cudaIdx();
-  if(x+shiftx >= objrow || y+shifty >= objcol || x+shiftx < 0 || y+shifty < 0) return;
-  int idx = (x+shiftx)*objcol+y+shifty;
-  object[idx].x = norm*window[index].x + object[idx].x;
-  object[idx].y = norm*window[index].y + object[idx].y;
+  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) return;
+  int idx = (x+w.shiftx)*w.objcol+y+w.shifty;
+  object[idx].x = w.norm*window[index].x + object[idx].x;
+  object[idx].y = w.norm*window[index].y + object[idx].y;
 })
 
-cuFunc(addWindow,(Real* object, int shiftx, int shifty, int objrow, int objcol, Real *window, Real norm),(object,shiftx,shifty,objrow,objcol, window, norm),{
+
+cuFunc(addWindow,(Real* object, WindowParams w, Real *window),(object,w,window),{
   cudaIdx();
-  if(x+shiftx >= objrow || y+shifty >= objcol || x+shiftx < 0 || y+shifty < 0) return;
-  int idx = (x+shiftx)*objcol+y+shifty;
-  object[idx] = norm*window[index] + object[idx];
+  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) return;
+  int idx = (x+w.shiftx)*w.objcol+y+w.shifty;
+  object[idx] = w.norm*window[index] + object[idx];
 })
 
 
@@ -53,63 +50,63 @@ __forceinline__ __device__ void ePIE(cuComplex &target, cuComplex source, cuComp
   target.y -= source.y*denom;
 }
 
-__forceinline__ __device__ void rPIE(cuComplex &target, cuComplex source, cuComplex &diff, Real maxi, Real param, Real stepsize = 1){
+__forceinline__ __device__ void rPIE(cuComplex &target, cuComplex source, cuComplex &diff, Real maxi, Real param, const UpdateParams& p, Real stepsize = 1){
   Real denom = source.x*source.x+source.y*source.y;
 //  if(denom < 8e-4*maxi) return;
-  denom = stepsize/max(denom, param*max(maxi,SIGMA));
+  denom = stepsize/max(denom, param*max(maxi,p.sigma));
   target.x -= (source.x*diff.x + source.y*diff.y)*denom;
   target.y -= (source.x*diff.y - source.y*diff.x)*denom;
 }
-__forceinline__ __device__ void rPIE_step(cuComplex &target, cuComplex source, cuComplex &diff, Real maxi, Real param){
+__forceinline__ __device__ void rPIE_step(cuComplex &target, cuComplex source, cuComplex &diff, Real maxi, Real param, const UpdateParams& p){
   Real denom = source.x*source.x+source.y*source.y;
 //  if(denom < 8e-4*maxi) return;
-  denom = 1./max(denom,param*max(maxi,SIGMA));
+  denom = 1./max(denom,param*max(maxi,p.sigma));
   target.x =-(source.x*diff.x + source.y*diff.y)*denom;
   target.y =-(source.x*diff.y - source.y*diff.x)*denom;
 }
 
-cuFunc(updateObject,(complexFormat* object, complexFormat* probe, complexFormat* U, Real mod2maxProbe, Real stepsize = 1),(object,probe,U,mod2maxProbe, stepsize),{
+cuFunc(updateObject,(complexFormat* object, complexFormat* probe, complexFormat* U, UpdateParams p),(object,probe,U,p),{
   cuda1Idx()
-  rPIE(object[index], probe[index], U[index], mod2maxProbe, ALPHA, stepsize);
+  rPIE(object[index], probe[index], U[index], p.mod2maxProbe, p.alpha, p, p.objectStepsize);
 })
 
-cuFunc(updateObjectStep,(complexFormat* object, complexFormat* probe, complexFormat* U, Real mod2maxProbe),(object,probe,U,mod2maxProbe),{
+cuFunc(updateObjectStep,(complexFormat* object, complexFormat* probe, complexFormat* U, UpdateParams p),(object,probe,U,p),{
   cuda1Idx()
-  rPIE_step(object[index], probe[index], U[index], mod2maxProbe, ALPHA);
+  rPIE_step(object[index], probe[index], U[index], p.mod2maxProbe, p.alpha, p);
 })
 
-cuFunc(updateObjectAndProbe,(complexFormat* object, complexFormat* probe, complexFormat* U, Real mod2maxProbe, Real mod2maxObj, Real probestepsize),(object,probe,U,mod2maxProbe,mod2maxObj, probestepsize),{
+cuFunc(updateObjectAndProbe,(complexFormat* object, complexFormat* probe, complexFormat* U, UpdateParams p),(object,probe,U,p),{
   cuda1Idx()
   cuComplex objectdat= object[index];
   cuComplex probedat= probe[index];
   cuComplex diff= U[index];
-  rPIE(objectdat, probedat, diff, mod2maxProbe, ALPHA, 0.5);
-  rPIE(probedat, objectdat, diff, mod2maxObj, BETA, probestepsize);
+  rPIE(objectdat, probedat, diff, p.mod2maxProbe, p.alpha, p, 0.5);
+  rPIE(probedat, objectdat, diff, p.mod2maxObj, p.beta, p, p.probeStepsize);
   probe[index] = probedat;
   object[index] = objectdat;
 })
 
-cuFunc(updateObjectAndProbeStep,(complexFormat* object, complexFormat* probe, complexFormat* probeStep, complexFormat* U, Real mod2maxProbe, Real mod2maxObj, Real probeStepsize, Real objectStepsize),(object,probe,probeStep,U,mod2maxProbe,mod2maxObj, probeStepsize, objectStepsize),{
+cuFunc(updateObjectAndProbeStep,(complexFormat* object, complexFormat* probe, complexFormat* probeStep, complexFormat* U, UpdateParams p),(object,probe,probeStep,U,p),{
   cuda1Idx()
   cuComplex objectdat= object[index];
   cuComplex probedat= probe[index];
   cuComplex diff= U[index];
-  rPIE(objectdat, probedat, diff, mod2maxProbe, ALPHA, objectStepsize);
-  rPIE_step(probedat, objectdat, diff, mod2maxObj, BETA);
-  probeStep[index].x = probeStep[index].x + probedat.x*probeStepsize;
-  probeStep[index].y = probeStep[index].y + probedat.y*probeStepsize;
+  rPIE(objectdat, probedat, diff, p.mod2maxProbe, p.alpha, p, p.objectStepsize);
+  rPIE_step(probedat, objectdat, diff, p.mod2maxObj, p.beta, p);
+  probeStep[index].x = probeStep[index].x + probedat.x*p.probeStepsize;
+  probeStep[index].y = probeStep[index].y + probedat.y*p.probeStepsize;
   object[index] = objectdat;
 })
 
-cuFunc(updateObjectStepAndProbeStep,(complexFormat* object, complexFormat* probe, complexFormat* probeStep, complexFormat* U, Real mod2maxProbe, Real mod2maxObj, Real norm),(object,probe,probeStep,U,mod2maxProbe,mod2maxObj, norm),{
+cuFunc(updateObjectStepAndProbeStep,(complexFormat* object, complexFormat* probe, complexFormat* probeStep, complexFormat* U, UpdateParams p),(object,probe,probeStep,U,p),{
   cuda1Idx()
   cuComplex objectdat= object[index];
   cuComplex probedat= probe[index];
   cuComplex diff= U[index];
-  rPIE_step(object[index], probedat, diff, mod2maxProbe, ALPHA);
-  rPIE_step(probedat, objectdat, diff, mod2maxObj, BETA);
-  probeStep[index].x = probeStep[index].x + probedat.x*norm;
-  probeStep[index].y = probeStep[index].y + probedat.y*norm;
+  rPIE_step(object[index], probedat, diff, p.mod2maxProbe, p.alpha, p);
+  rPIE_step(probedat, objectdat, diff, p.mod2maxObj, p.beta, p);
+  probeStep[index].x = probeStep[index].x + probedat.x*p.norm;
+  probeStep[index].y = probeStep[index].y + probedat.y*p.norm;
 })
 
 cuFunc(random,(complexFormat* object, void* state),(object, state),{
@@ -163,7 +160,7 @@ cuFunc(multiplyy,(complexFormat* object, complexFormat* out),
     out[index].y = object[index].y * scale;
 })
 
-cuFunc(calcPartial,(Real* out, complexFormat* object, complexFormat* Fn, Real* pattern, Real* beamstop),(out, object,Fn,pattern,beamstop),{
+cuFunc(calcPartial,(Real* out, complexFormat* object, complexFormat* Fn, Real* pattern, Real* beamstop, UpdateParams p),(out, object,Fn,pattern,beamstop,p),{
   cuda1Idx();
   if(beamstop && beamstop[index] > 0.5){
     object[index].x = 0;
@@ -172,9 +169,9 @@ cuFunc(calcPartial,(Real* out, complexFormat* object, complexFormat* Fn, Real* p
   auto fntmp = Fn[index];
   Real fnmod2 = fntmp.x*fntmp.x + fntmp.y*fntmp.y;
   Real ret = fntmp.x*object[index].y - fntmp.y*object[index].x;
-  Real fact = pattern[index]+DELTA;
+  Real fact = pattern[index]+p.delta;
   if(fact<0) fact = 0;
-  ret*=1-sqrtf(fact/(fnmod2+DELTA));
+  ret*=1-sqrtf(fact/(fnmod2+p.delta));
   out[index] = ret;
 })
 
