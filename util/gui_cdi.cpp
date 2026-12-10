@@ -11,10 +11,6 @@
 // a processing state.
 //
 // Controls: q close | drag pan | scroll zoom | Log / Color / FFT buttons | slider
-#include <SDL3/SDL.h>
-#ifdef SDL3_TTF
-#include <SDL3_ttf/SDL_ttf.h>
-#endif
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -60,21 +56,18 @@ static void recompute(View* v) {
   // keep the FFT cached across FFT-button toggles: the image (and its size) never
   // change for a view, so recomputing / re-running init_fft each toggle is wasteful.
 
-  if (fft)
-  {
-    bool isComplex;
-    const void* src;
-    if (fft) { src = v->d_fft; isComplex = true; }
-    else if (v->type == COMPLEXIDX) { src = v->d_image; isComplex = true; }
-    else { src = v->d_image; isComplex = false; }
-    if (iscolor) {
-      if (isComplex) processComplexColor((complexFormat*)src, (col_rgb*)v->d_rgb, MOD, 0, decay, islog, 0);
-      else processFloatColor((Real*)src, (col_rgb*)v->d_rgb, MOD, 0, decay, islog, 0);
-    } else {
-      if (isComplex) processComplex((complexFormat*)src, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
-      else processFloat((Real*)src, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
-      grayToRGB((pixeltype*)v->d_cache, (uint8_t*)v->d_rgb);
-    }
+  bool isComplex;
+  const void* src;
+  if (fft) { src = v->d_fft; isComplex = true; }
+  else if (v->type == COMPLEXIDX) { src = v->d_image; isComplex = true; }
+  else { src = v->d_image; isComplex = false; }
+  if (iscolor) {
+    if (isComplex) processComplexColor((complexFormat*)src, (col_rgb*)v->d_rgb, MOD, 0, decay, islog, 0);
+    else processFloatColor((Real*)src, (col_rgb*)v->d_rgb, MOD, 0, decay, islog, 0);
+  } else {
+    if (isComplex) processComplex((complexFormat*)src, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
+    else processFloat((Real*)src, (pixeltype*)v->d_cache, MOD, 0, decay, islog, 0);
+    grayToRGB((pixeltype*)v->d_cache, (uint8_t*)v->d_rgb);
   }
 
   rgbToRGBA((const uint8_t*)v->d_rgb, (uint8_t*)v->d_preview);
@@ -125,15 +118,11 @@ static bool open_file(const char* fname, View* v) {
 
 int main(int argc, char** argv) {
   if (argc < 2) { fmt::println(stderr, "usage: {} <image> [...]\ncontrols: q close | drag pan | scroll zoom | Log/Color/FFT + slider", argv[0]); return 1; }
-  if (!SDL_Init(SDL_INIT_VIDEO)) { fmt::println(stderr, "SDL_Init: {}", SDL_GetError()); return 1; }
-#ifdef SDL3_TTF
-  TTF_Init();
-#endif
   init_cuda_image();
 
   std::vector<View> views;
   for (int i = 1; i < argc; i++) { View v; if (open_file(argv[i], &v)) views.push_back(std::move(v)); }
-  if (views.empty()) { SDL_Quit(); return 1; }
+  if (views.empty()) return 1;
 
   for (;;) {
     bool any_open = false;
@@ -144,12 +133,8 @@ int main(int argc, char** argv) {
       if (previewConsumeRecompute(v.pv)) recompute(&v);
     }
     if (!any_open) break;
-    SDL_Delay(5);
+    previewDelay(5);
   }
   for (auto& v : views) close_view(&v);
-#ifdef SDL3_TTF
-  TTF_Quit();
-#endif
-  SDL_Quit();
   return 0;
 }

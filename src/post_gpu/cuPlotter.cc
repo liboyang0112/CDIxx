@@ -33,13 +33,15 @@ int cuPlotter::initVideo(const char* filename, int fps, bool preview, bool onlin
     exit(0);
   }
   auto strfname = prefix + std::string(filename);
-  isOnline[handle] = online;
-  videoWriterVec[handle] = createVideo(strfname.c_str(), rows, cols, fps, NULL);
+  const char* sockPath = NULL;
+  std::string sockStr;
   if(online){
     const char* sockEnv = getenv("LIVE_STREAM_SOCK");
-    std::string sockPath = sockEnv ? sockEnv : "cdixx_stream.sock";
-    videoPreview[handle] = createStream(sockPath.c_str(), rows, cols, fps);
-  }else if(preview) {
+    sockStr = sockEnv ? sockEnv : "cdixx_stream.sock";
+    sockPath = sockStr.c_str();
+  }
+  videoWriterVec[handle] = createVideo(strfname.c_str(), rows, cols, fps, sockPath);
+  if(preview && !online) {
     videoPreview[handle] = createPreview(filename, rows, cols);
   }
   toVideo = handle;
@@ -54,11 +56,6 @@ void cuPlotter::saveVideo(int handle){
     stopEncThread();
   }
   ::saveVideo(videoWriterVec[handle]);
-  if(isOnline[handle] && videoPreview[handle]) {
-    destroyStream(videoPreview[handle]);
-    videoPreview[handle] = 0;
-    isOnline[handle] = false;
-  }
 }
 bool ensureDirExists(const std::string& path) {
     if (!path.empty()) {
@@ -150,7 +147,7 @@ void cuPlotter::output(const char* label, const char* caption, bool isColor){
   if(fname.find(".")==std::string::npos) fname += isColor ? ".jpg" : ".png";
   bool isJPG = fname.find(".jpg")!=std::string::npos;
   if(isColor && toVideo>=0) {
-    if(videoPreview[toVideo] && !isOnline[toVideo]) {
+    if(videoPreview[toVideo]) {
       if(!preview_dPtr) {
         int fd = previewGetFd(videoPreview[toVideo]);
         size_t sz = previewGetFrameBytes(videoPreview[toVideo]);
@@ -164,7 +161,6 @@ void cuPlotter::output(const char* label, const char* caption, bool isColor){
     while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
     enc_buf = cuCache_data;
     enc_handle = toVideo;
-    enc_online = (isOnline[toVideo] && videoPreview[toVideo]) ? 1 : 0;
     enc_state = 1;
     pthread_cond_signal(&enc_cond);
     pthread_mutex_unlock(&enc_mutex);
@@ -198,15 +194,9 @@ void* encThreadFunc(void* args) {
       return nullptr;
     }
     int h = self->enc_handle;
-    int online = self->enc_online;
     pthread_mutex_unlock(&self->enc_mutex);
 
     flushVideo(self->videoWriterVec[h], self->enc_buf);
-    if (online && self->videoPreview[h]) {
-      int nalSize;
-      const uint8_t* nal = videoGetNal(self->videoWriterVec[h], &nalSize);
-      if (nal) updateStream(self->videoPreview[h], nal, nalSize);
-    }
     videoWriteNal(self->videoWriterVec[h]);
 
     pthread_mutex_lock(&self->enc_mutex);

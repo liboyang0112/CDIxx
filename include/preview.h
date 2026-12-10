@@ -21,10 +21,12 @@ void previewGetState(void* ptr, float* slider_pos, int* islog, int* iscolor, int
 int  previewIsOpen(void* ptr);
 void destroyPreview(void* ptr);
 
-// fMP4 HEVC streaming over Unix socket
-void* createStream(const char* sockPath, int row, int col, int fps);
-void updateStream(void* ptr, const uint8_t* nal, int nalSize);
-void destroyStream(void* ptr);
+// Display-loop throttle (ms). Keeps SDL out of application code: the preview
+// component owns the SDL lifecycle (init on create, quit on last destroy).
+void previewDelay(int ms);
+
+// fMP4 HEVC streaming over Unix socket is owned by videoWriter.cc
+// (createVideo's sockPath argument); no separate stream API.
 
 #ifdef __cplusplus
 }

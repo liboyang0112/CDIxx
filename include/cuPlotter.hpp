@@ -32,13 +32,11 @@ class cuPlotter
   pthread_cond_t done_cond;
   int enc_state = 0;
   int enc_handle = -1;
-  int enc_online = 0;
   unsigned long int enc_thread = 0;
   public:
   uint8_t *cv_cache = 0;
   void *videoWriterVec[100];
   void* videoPreview[100];
-  bool isOnline[100];
   int toVideo = -1;
   void* preview_dPtr = 0; // GPU pointer to preview shared buffer (OPAQUE_FD)
   void startEncThread();
@@ -54,7 +52,6 @@ class cuPlotter
     for(int i = 0; i < 100; i++){
       videoWriterVec[i] = 0;
       videoPreview[i] = 0;
-      isOnline[i] = false;
     }
   }
   void init(int rows_, int cols_, const char* prefix_ = "./");

@@ -123,6 +123,10 @@ struct PreviewContext {
 static TTF_Font* openBarFont(void);
 #endif
 
+// Live SDL users (one per successful createPreview*); the component owns the
+// SDL/TTF lifecycle and shuts both down when the last preview is destroyed.
+static _Atomic int sdlUsers = 0;
+
 #define CHECK_VK(call) do { \
   VkResult err_ = (call); \
   if (err_ != VK_SUCCESS && err_ != VK_SUBOPTIMAL_KHR) { \
@@ -907,9 +911,6 @@ static void* renderLoop(void* arg) {
   }
 
   if (p->font) TTF_CloseFont(p->font);
-#ifdef SDL3_TTF
-  TTF_Quit();
-#endif
   if (p->window) SDL_DestroyWindow(p->window);
   cleanupPreview(p);
   return NULL;
@@ -947,6 +948,7 @@ static void* initPreview(const char* windowname, int row, int col, int mode) {
     free(p);
     return NULL;
   }
+  atomic_fetch_add(&sdlUsers, 1);   // paired with destroyPreview
 
   fprintf(stderr, "[Preview] %dx%d %s, %u images, buffer=%zu bytes (img %dx%d), fd=%d, mode=%s\n",
           p->width, p->height,
@@ -1010,6 +1012,12 @@ int previewIsOpen(void* ptr){
   return p->active;
 }
 
+// Display-loop throttle; SDL is initialized by createPreview* (the component
+// owns the SDL lifecycle, so application code never touches SDL directly).
+void previewDelay(int ms){
+  SDL_Delay(ms);
+}
+
 void destroyPreview(void* ptr){
   struct PreviewContext* p = (struct PreviewContext*)ptr;
   if (!p) return;
@@ -1017,4 +1025,10 @@ void destroyPreview(void* ptr){
   pthread_join(p->renderThread, NULL);
   free(p->barPix);
   free(p);
+  if (atomic_fetch_sub(&sdlUsers, 1) == 1) {   // last preview: own the shutdown
+#ifdef SDL3_TTF
+    TTF_Quit();
+#endif
+    SDL_Quit();
+  }
 }
