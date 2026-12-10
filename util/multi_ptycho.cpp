@@ -346,7 +346,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         int shiftypix = posy-round(posy);
         if(!patterns[i]) myCuMalloc(Real, patterns[i], row*column);
         loop(il, nlambda){
-          getWindow(objectWave_t + row_O*column_O*il, round(posx), round(posy), row_O, column_O, window);
+          getWindow(objectWave_t + row_O*column_O*il, WindowParams(round(posx), round(posy), row_O, column_O), window);
           if(fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3){
             shiftWave(window, shiftxpix, shiftypix);
           }
@@ -426,9 +426,9 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       multiply(cachey, cachey, probe);
       myFFT(cachex, cachex);
       myFFT(cachey, cachey);
-      calcPartial(cache, cachex, Fn, pattern, beamstop);
+      calcPartial(cache, cachex, Fn, pattern, beamstop, UpdateParams{.delta = (Real)delta});
       findSum(cache, n, d_shift+scanidx);
-      calcPartial(cache, cachey, Fn, pattern, beamstop);
+      calcPartial(cache, cachey, Fn, pattern, beamstop, UpdateParams{.delta = (Real)delta});
       findSum(cache, n, d_shift+scanidx+nscan);
       myCuFree(cachex);
       myCuFree(cachey);
@@ -535,7 +535,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       myCuDMalloc(Real, masksum, row_O*column_O);
       myCuDMalloc(Real, probesum, row_O*column_O);
       loop(i, nscan) {
-        addWindow(probesum, scanposx[i], scanposy[i], row_O, column_O, tmp, 1);
+        addWindow(probesum, WindowParams(scanposx[i], scanposy[i], row_O, column_O), tmp);
       }
       Real maxOverlap = findMax(probesum, row_O*column_O);
       resize_cuda_image(row_O,column_O);
@@ -552,7 +552,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         loop(i, nscan) {
           int posx = (int)round(scanposx[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row));
           int posy = (int)round(scanposy[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column));
-          addWindow(masksums[il], posx, posy, row_O, column_O, pupilSupport + row*column*il, 1);
+          addWindow(masksums[il], WindowParams(posx, posy, row_O, column_O), pupilSupport + row*column*il);
         }
         resize_cuda_image(row_O, column_O);
         bitMap(masksums[il], masksums[il], 0.5);
@@ -617,7 +617,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             int shiftxpix = posx-round(posx);
             int shiftypix = posy-round(posy);
             bool shiftpix = fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3;
-            getWindow(objectWaves[il], round(posx), round(posy), row_O, column_O, objCaches[il]);
+            getWindow(objectWaves[il], WindowParams(round(posx), round(posy), row_O, column_O), objCaches[il]);
             if(shiftpix){
               shiftWave(objCaches[il], shiftxpix, shiftypix);
             }
@@ -654,15 +654,15 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
               propagate_esw.removeFresnelPhase(esws[il]);
             }
             if(iter < update_probe_iter){
-              updateObject(objCaches[il], pupilpatternWaves[il], esws[il], probeMax[il], 1./nlambda);
+              updateObject(objCaches[il], pupilpatternWaves[il], esws[il], UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax[il], .objectStepsize = (Real)(1./nlambda)});
             } 
             else {
-              updateObjectAndProbeStep(objCaches[il], pupilpatternWaves[il], probeSteps[il], esws[il],probeMax[il], objMax[il], probeStepSize);
+              updateObjectAndProbeStep(objCaches[il], pupilpatternWaves[il], probeSteps[il], esws[il], UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax[il], .mod2maxObj = objMax[il], .objectStepsize = 0.5, .probeStepsize = probeStepSize});
             }
             if(shiftpix){
               shiftWave(objCaches[il], -shiftxpix, -shiftypix);
             }
-            updateWindow(objectWaves[il], round(posx), round(posy), row_O, column_O, objCaches[il]);
+            updateWindow(objectWaves[il], WindowParams(round(posx), round(posy), row_O, column_O), objCaches[il]);
           }
         }
         if(iter%20 == 0)

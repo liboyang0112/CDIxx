@@ -388,18 +388,18 @@ class ssptycho : public readConfig{
         applyNorm(Fn, norm);
         add(esw, Fn, -1);
         if(iter < update_probe_iter) {
-          updateObject(objectWave, pupilpatternWave, esw, probeMax);
+          updateObject(objectWave, pupilpatternWave, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
         }else {
           //update probe
           clearCuMem(probestep, row*column*sizeof(complexFormat));
-          updateObjectAndProbeStep(objectWave, pupilpatternWave, probestep, esw, probeMax, objMax, probeStepSize, 0.5);
+          updateObjectAndProbeStep(objectWave, pupilpatternWave, probestep, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax, .mod2maxObj = objMax, .objectStepsize = 0.5, .probeStepsize = probeStepSize});
           if(isFresnel || cancelFresnel) propagate_esw.removeFresnelPhase(probestep);
           propagate_pupil.angularSpectrumPropagateReverse(probestep, probestep);
           if(cancelFresnel) {
             propagate_complete.multiplyFresnelPhase(probestep);
           }
           applyNorm(probestep, -1);
-          updateObject(probeWave, grating, probestep, gratingMax);
+          updateObject(probeWave, grating, probestep, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = gratingMax});
           //regularize probe
           resize_cuda_image(pupilSize, pupilSize);
           crop(probeWave, zernikeCrop, row, column);

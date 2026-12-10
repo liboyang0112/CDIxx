@@ -690,11 +690,15 @@ cuFunc(multiplyPropagatePhase,(complexFormat* amp, Real a, Real b),(amp,a,b),{ /
     amp[index] *= phasefactor;
     })
 
-cuFunc(obliqueRotatePhase,(complexFormat* input, complexFormat* output, Real a, Real b, Real sinT, Real cosT, int sign),(input,output,a,b,sinT,cosT,sign),{ // a=2pi*D/lambda, b=(lambda/s)^2, sign=+1 fwd, -1 bwd
+cuFunc(obliqueRotatePhase,(complexFormat* input, complexFormat* output, Real a, Real b, Real sinT, Real cosT, int sign),(input,output,a,b,sinT,cosT,sign),{ // a=2pi*D/lambda (match standard ASP), b=(lambda/s)^2, sign=+1 fwd, -1 bwd
     // x = row (vertical, ky), y = column (horizontal, kx). Tilt around y-axis.
-    // Surface normal: n_hat = (sinT, 0, cosT). Surface x-axis: (cosT, 0, sinT).
-    // FWD: output in surface frame (k_parallel, ky), gather from pupil frame (kx, ky)
-    // BWD: output in pupil frame (kx, ky), gather from surface frame (k_parallel, ky)
+    // Surface normal: n_hat = (-sinT, 0, cosT). Surface x-axis: (cosT, 0, sinT).
+    // De-tilt: shift k by a constant sinT so the pupil 0-frequency (kx=0) lands at the
+    // output grid center (0-frequency), matching the obliqueSteps design. This also puts
+    // the beam on an exact sample point (frac=0), avoiding sign-alternation cancellation
+    // of the bilinear gather (center-centered fields have sign-alternating spectra).
+    // FWD: output in de-tilted surface frame u = k_parallel - sinT, gather from pupil frame
+    // BWD: output in pupil frame, gather from de-tilted surface frame
     cudaIdx();
     Real sqrtb = sqrtf(b);
     Real kx_out = (y - (cuda_column>>1)) * sqrtb;
@@ -702,41 +706,99 @@ cuFunc(obliqueRotatePhase,(complexFormat* input, complexFormat* output, Real a, 
 
     Real kx_src, kz_out;
     if(sign > 0){
-      // FWD: inverse rotation (surface -> lab): kx = k_parallel*cosT - kz'*sinT
-      Real disc = 1.0f - kx_out*kx_out - ky_out*ky_out;
+      // FWD: de-tilted surface coord kx_t = kx_out + sinT; inverse rotation to lab frame.
+      // At grid center (kx_out=0): kx_t=sinT -> kx_src=0, so pupil DC lands at center.
+      Real kx_t = kx_out + sinT;
+      Real disc = 1.0f - kx_t*kx_t - ky_out*ky_out;
       if(disc < 0){ output[index] = cuComplex(); return; }
       kz_out = sqrtf(disc);
-      kx_src = kx_out * cosT - kz_out * sinT;
+      kx_src = kx_t * cosT - kz_out * sinT;
     } else {
-      // BWD: forward rotation (lab -> surface): k_parallel = kx*cosT + kz*sinT
+      // BWD: forward rotation (lab -> surface), then de-tilt: u = kx*cosT + kz*sinT - sinT.
       Real kz_sq = 1.0f - kx_out*kx_out - ky_out*ky_out;
       if(kz_sq < 0){ output[index] = cuComplex(); return; }
       kz_out = sqrtf(kz_sq);
-      kx_src = kx_out * cosT + kz_out * sinT;
+      kx_src = kx_out * cosT + kz_out * sinT - sinT;
     }
     Real ky_src = ky_out;
 
-    // Bilinear interpolation in kx (y-direction only, ky unchanged)
+    // 2D Catmull-Rom interpolation (4x4 = 16 points) in both kx and ky
     Real y_src = kx_src / sqrtb + (cuda_column>>1);
-    int y0 = (int)floorf(y_src);
-    int y1 = y0 + 1;
-    if(y0 < 0 || y1 >= cuda_column){
+    Real x_src = ky_src / sqrtb + (cuda_row>>1);
+    int y0 = (int)floorf(y_src) - 1;
+    int x0 = (int)floorf(x_src) - 1;
+    if(y0 < 0 || y0+3 >= cuda_column || x0 < 0 || x0+3 >= cuda_row){
       output[index] = cuComplex();
       return;
     }
-    Real frac = y_src - y0;
-    cuComplex c0 = input[x*cuda_column + y0];
-    cuComplex c1 = input[x*cuda_column + y1];
-    Real re = (1-frac)*c0.x + frac*c1.x;
-    Real im = (1-frac)*c0.y + frac*c1.y;
+    Real frac_y = y_src - (y0+1);
+    Real frac_x = x_src - (x0+1);
+
+    auto cr_basis = [](Real t, Real& w0, Real& w1, Real& w2, Real& w3){
+      Real t2 = t*t, t3 = t2*t;
+      w0 = -0.5f*t3 + t2 - 0.5f*t;
+      w1 = 1.5f*t3 - 2.5f*t2 + 1.0f;
+      w2 = -1.5f*t3 + 2.0f*t2 + 0.5f*t;
+      w3 = 0.5f*t3 - 0.5f*t2;
+    };
+    Real wy0, wy1, wy2, wy3, wx0, wx1, wx2, wx3;
+    cr_basis(frac_y, wy0, wy1, wy2, wy3);
+    cr_basis(frac_x, wx0, wx1, wx2, wx3);
+
+    cuComplex row_interp[4];
+    for(int i = 0; i < 4; i++){
+      int xi = x0 + i;
+      cuComplex c_y0 = input[xi*cuda_column + y0];
+      cuComplex c_y1 = input[xi*cuda_column + y0+1];
+      cuComplex c_y2 = input[xi*cuda_column + y0+2];
+      cuComplex c_y3 = input[xi*cuda_column + y0+3];
+
+      // BWD: remove FWD propagation phase at each stencil point before interpolation.
+      // Input pixels are FWD outputs in oblique frame. Apply FWD's forward mapping to recover kz_src.
+      if(sign < 0){
+        for(int j = 0; j < 4; j++){
+          Real col_pt = (Real)(y0 + j);
+          Real row_pt = (Real)xi;
+          Real kx_out_local = (col_pt - (cuda_column>>1)) * sqrtb;
+          Real ky_out_local = (row_pt - (cuda_row>>1)) * sqrtb;
+          // FWD forward mapping: de-tilt shift, then rotate back to lab frame
+          Real kx_t = kx_out_local + sinT;
+          Real disc_local = 1.0f - kx_t*kx_t - ky_out_local*ky_out_local;
+          if(disc_local >= 0){
+            Real kz_tilted = sqrtf(disc_local);
+            Real kx_src_local = kx_t * cosT - kz_tilted * sinT;
+            Real kz_src_sq_local = 1.0f - kx_src_local*kx_src_local - ky_out_local*ky_out_local;
+            if(kz_src_sq_local >= 0){
+              Real kz_src_local = sqrtf(kz_src_sq_local);
+              cuComplex f; sincosf(-a*(kz_src_local - 1.0f), &f.y, &f.x);
+              switch(j){
+                case 0: c_y0 *= f; break;
+                case 1: c_y1 *= f; break;
+                case 2: c_y2 *= f; break;
+                case 3: c_y3 *= f; break;
+              }
+            }
+          }
+        }
+      }
+
+      row_interp[i] = cuComplex(
+        wy0*c_y0.x + wy1*c_y1.x + wy2*c_y2.x + wy3*c_y3.x,
+        wy0*c_y0.y + wy1*c_y1.y + wy2*c_y2.y + wy3*c_y3.y
+      );
+    }
+    Real re = wx0*row_interp[0].x + wx1*row_interp[1].x + wx2*row_interp[2].x + wx3*row_interp[3].x;
+    Real im = wx0*row_interp[0].y + wx1*row_interp[1].y + wx2*row_interp[2].y + wx3*row_interp[3].y;
 
     // Source kz (lab frame)
     Real kz_src_sq = 1.0f - kx_src*kx_src - ky_src*ky_src;
     if(kz_src_sq < 0){ output[index] = cuComplex(); return; }
     Real kz_src = sqrtf(kz_src_sq);
 
-    // Propagation phase: D*kz
-    Real phase = sign * a * kz_src;
+    // Propagation phase: matches standard angular spectrum convention a=2pi*D/lambda, phase=a*(kz-1)
+    // For BWD with kz_src_map: phase already removed before interpolation, skip here.
+    Real phase = sign * a * (kz_src - 1.0f);
+    bool skip_phase = (sign < 0);  // BWD removes phase before interpolation, skip post-interp phase
 
     // Jacobian: |dkx/dk_parallel| = kz / (kz*cosT - kx*sinT)
     Real knorm = kz_src * cosT - kx_src * sinT; // k dot n_hat
@@ -747,7 +809,158 @@ cuFunc(obliqueRotatePhase,(complexFormat* input, complexFormat* output, Real a, 
       weight = (knorm + 1e-12f) / (kz_src + 1e-12f);
 
     cuComplex phasefactor;
-    sincosf(phase, &phasefactor.y, &phasefactor.x);
+    if(skip_phase){
+      phasefactor = cuComplex(1.0f, 0.0f);
+    } else {
+      sincosf(phase, &phasefactor.y, &phasefactor.x);
+    }
+    output[index] = cuComplex(re, im) * weight * phasefactor;
+    })
+
+cuFunc(obliqueRotatePhaseAniso,(complexFormat* input, complexFormat* output, Real a, Real b, Real sinT, Real cosT, int sign, int zeropad),(input,output,a,b,sinT,cosT,sign,zeropad),{ // Anisotropic-pixel oblique propagation.
+    // FWD: output freq uses sqrtb_aniso = cosT*sqrtb (stretched pixels on detector).
+    // BWD: input is post-IFFT/FFT on standard grid, uses sqrtb. Forward rotation inverts FWD.
+    // Structure mirrors isotropic obliqueRotatePhase exactly.
+    cudaIdx();
+    Real sqrtb = sqrtf(b);
+    Real sqrtb_aniso = cosT * sqrtb;
+    
+    Real kx_out;
+    if(sign > 0)
+      kx_out = (y - (cuda_column>>1)) * sqrtb_aniso;  // FWD: aniso-scaled output freq
+    else
+      kx_out = (y - (cuda_column>>1)) * sqrtb;         // BWD: standard grid after IFFT/FFT
+    Real ky_out = (x - (cuda_row>>1)) * sqrtb;
+
+    Real kx_src, kz_out;
+    if(sign > 0){
+      // FWD: de-tilt + inverse rotation to lab frame
+      Real kx_t = kx_out + sinT;
+      Real disc = 1.0f - kx_t*kx_t - ky_out*ky_out;
+      if(disc < 0){ output[index] = cuComplex(); return; }
+      kz_out = sqrtf(disc);
+      kx_src = kx_t * cosT - kz_out * sinT;
+    } else {
+      // BWD: forward rotation (lab -> surface), then de-tilt
+      Real kz_sq = 1.0f - kx_out*kx_out - ky_out*ky_out;
+      if(kz_sq < 0){ output[index] = cuComplex(); return; }
+      kz_out = sqrtf(kz_sq);
+      kx_src = kx_out * cosT + kz_out * sinT - sinT;
+    }
+    Real ky_src = ky_out;
+
+    // Source pixel: FWD samples from lab grid, BWD converts to aniso grid (FWD output)
+    Real y_src;
+    if(sign > 0){
+      y_src = kx_src / sqrtb + (cuda_column>>1);          // FWD: source on lab grid
+      if(zeropad && (y_src < 0.0f || y_src >= (Real)cuda_column)){ output[index] = cuComplex(); return; }
+    }
+    else {
+      // BWD: choose DFT alias m so that direct formula gives in-bounds y_src.
+      // Try m=0 first (no alias), then m=+1, then m=-1. No root solving needed.
+      Real period = (Real)cuda_column * sqrtb;  // = lam/px
+      int half = cuda_column >> 1;
+      Real aliases[3] = { kx_out, kx_out + period, kx_out - period };
+      y_src = -1.0f;
+      for(int mi = 0; mi < 3 && y_src < 0; mi++){
+        Real ka = aliases[mi];
+        Real kz_sq_a = 1.0f - ka*ka - ky_out*ky_out;
+        if(kz_sq_a < 0) continue;
+        Real kz_a = sqrtf(kz_sq_a);
+        Real ks_a = ka*cosT + kz_a*sinT - sinT;
+        Real ya = ks_a / sqrtb_aniso + half;
+        if(ya >= 0.0f && ya < (Real)cuda_column) y_src = ya;
+      }
+      if(y_src < 0){
+        if(zeropad){ output[index] = cuComplex(); return; }
+        y_src = kx_src / sqrtb_aniso + half;  // fallback: periodic wrap
+      }
+    }
+    Real x_src = ky_src / sqrtb + (cuda_row>>1);
+    int y0_raw = (int)floorf(y_src) - 1;
+    int x0_raw = (int)floorf(x_src) - 1;
+    // Periodic boundary in BOTH directions for both FWD and BWD.
+    int yw[4], xw[4];
+    for(int j = 0; j < 4; j++){
+      yw[j] = ((y0_raw + j) % cuda_column + cuda_column) % cuda_column;
+      xw[j] = ((x0_raw + j) % cuda_row + cuda_row) % cuda_row;
+    }
+    // Compute interpolation fraction relative to unwrapped base (correct for Catmull-Rom)
+    Real frac_y = y_src - ((Real)y0_raw + 1.0f);
+    Real frac_x = x_src - ((Real)x0_raw + 1.0f);
+
+    auto cr_basis = [](Real t, Real& w0, Real& w1, Real& w2, Real& w3){
+      Real t2 = t*t, t3 = t2*t;
+      w0 = -0.5f*t3 + t2 - 0.5f*t;
+      w1 = 1.5f*t3 - 2.5f*t2 + 1.0f;
+      w2 = -1.5f*t3 + 2.0f*t2 + 0.5f*t;
+      w3 = 0.5f*t3 - 0.5f*t2;
+    };
+    Real wy0, wy1, wy2, wy3, wx0, wx1, wx2, wx3;
+    cr_basis(frac_y, wy0, wy1, wy2, wy3);
+    cr_basis(frac_x, wx0, wx1, wx2, wx3);
+
+    cuComplex row_interp[4];
+    for(int i = 0; i < 4; i++){
+      int xi = xw[i];
+      cuComplex c_y0 = input[xi*cuda_column + yw[0]];
+      cuComplex c_y1 = input[xi*cuda_column + yw[1]];
+      cuComplex c_y2 = input[xi*cuda_column + yw[2]];
+      cuComplex c_y3 = input[xi*cuda_column + yw[3]];
+
+      // BWD: remove FWD propagation phase at each stencil point before interpolation.
+      if(sign < 0){
+        for(int j = 0; j < 4; j++){
+          Real col_pt = (Real)yw[j];
+          Real row_pt = (Real)xw[i];
+          Real kx_out_local = (col_pt - (cuda_column>>1)) * sqrtb_aniso;
+          Real ky_out_local = (row_pt - (cuda_row>>1)) * sqrtb;
+          Real kx_t = kx_out_local + sinT;
+          Real disc_local = 1.0f - kx_t*kx_t - ky_out_local*ky_out_local;
+          if(disc_local >= 0){
+            Real kz_tilted = sqrtf(disc_local);
+            Real kx_src_local = kx_t * cosT - kz_tilted * sinT;
+            Real kz_src_sq_local = 1.0f - kx_src_local*kx_src_local - ky_out_local*ky_out_local;
+            if(kz_src_sq_local >= 0){
+              Real kz_src_local = sqrtf(kz_src_sq_local);
+              cuComplex f; sincosf(-a*(kz_src_local - 1.0f), &f.y, &f.x);
+              switch(j){
+                case 0: c_y0 *= f; break;
+                case 1: c_y1 *= f; break;
+                case 2: c_y2 *= f; break;
+                case 3: c_y3 *= f; break;
+              }
+            }
+          }
+        }
+      }
+
+      row_interp[i] = cuComplex(
+        wy0*c_y0.x + wy1*c_y1.x + wy2*c_y2.x + wy3*c_y3.x,
+        wy0*c_y0.y + wy1*c_y1.y + wy2*c_y2.y + wy3*c_y3.y
+      );
+    }
+    Real re = wx0*row_interp[0].x + wx1*row_interp[1].x + wx2*row_interp[2].x + wx3*row_interp[3].x;
+    Real im = wx0*row_interp[0].y + wx1*row_interp[1].y + wx2*row_interp[2].y + wx3*row_interp[3].y;
+
+    // Source kz (lab frame)
+    Real kz_src_sq = 1.0f - kx_src*kx_src - ky_src*ky_src;
+    if(kz_src_sq < 0){ output[index] = cuComplex(); return; }
+    Real kz_src = sqrtf(kz_src_sq);
+
+    // Propagation phase (FWD only; BWD removes before interpolation)
+    Real phase = sign * a * (kz_src - 1.0f);
+    bool skip_phase = (sign < 0);
+
+    // No Jacobian weight for aniso: ASP propagation preserves |F(k)| in aniso interpretation.
+    Real weight = 1.0f;
+
+    cuComplex phasefactor;
+    if(skip_phase){
+      phasefactor = cuComplex(1.0f, 0.0f);
+    } else {
+      sincosf(phase, &phasefactor.y, &phasefactor.x);
+    }
     output[index] = cuComplex(re, im) * weight * phasefactor;
     })
 

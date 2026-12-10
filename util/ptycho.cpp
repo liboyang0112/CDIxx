@@ -282,14 +282,18 @@ class ptycho : public readConfig{
     void readPupilAndObject(){
       Real* d_object_intensity = 0;
       Real* d_object_phase = 0;
+      // Read object at original dimensions first
+      int origRowO = row_O, origColO = column_O;
       readComplexWaveFront(common.Intensity, common.Phase, d_object_intensity, d_object_phase, row_O, column_O);
       Real* pupil_intensity = readImage(pupil.Intensity, row, column);
       sz = row*column*sizeof(Real);
       resolution = lambda*d/pixelsize/row;
+
       initScan_triangle();
       //initScan_rect();
       //initScan_fermat(8);
       allocateMem();
+
       createWaveFront(d_object_intensity, d_object_phase, objectWave_t, 1);
       //createWaveFront(d_object_intensity, 0, objectWave_t, 1);
       myCuFree(d_object_intensity);
@@ -319,7 +323,17 @@ class ptycho : public readConfig{
       }
       plt.plotData(pupilpatternWave_t, HSV, 0, 1, "pupilWave", 0, 0, 1, "pupilWave");
       init_fft(row,column);
-      propagate_pupil.angularSpectrumPropagate(pupilpatternWave_t, pupilpatternWave_t);
+      if(tiltAngle != 0){
+        myCuDMalloc(complexFormat, d_pupil_copy, row*column);
+        myMemcpyD2D(d_pupil_copy, pupilpatternWave_t, row*column*sizeof(complexFormat));
+        if(aniso)
+          propagate_pupil.obliquePropagateFwdAniso(d_pupil_copy, pupilpatternWave_t, tiltAngle);
+        else
+          propagate_pupil.obliquePropagateFwd(d_pupil_copy, pupilpatternWave_t, tiltAngle);
+        myCuFree(d_pupil_copy);
+      } else {
+        propagate_pupil.angularSpectrumPropagate(pupilpatternWave_t, pupilpatternWave_t);
+      }
       plt.plotData(pupilpatternWave_t, HSV, 0, 1, "probeWave", 0, 0, 1, "probeWave");
     }
     void initPosition(){
@@ -354,7 +368,7 @@ class ptycho : public readConfig{
         Real posy = scanposy[i] + shifty[i];
         int shiftxpix = posx-round(posx);
         int shiftypix = posy-round(posy);
-        getWindow(objectWave_t, +round(posx), round(posy), row_O, column_O, window);
+        getWindow(objectWave_t, WindowParams(+round(posx), round(posy), row_O, column_O), window);
         if(fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3){
           shiftWave(window, shiftxpix, shiftypix);
         }
@@ -374,9 +388,9 @@ class ptycho : public readConfig{
           myCuDMalloc(Real, d_corrected, row*column);
           myMemcpyD2D(d_center, patterns[i], row*column*sizeof(Real));
           cudaConvertFO(d_center);
-          reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens);
+          reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens, aniso);
           plt.plotData(d_tilted, MOD, 0, exposure, ("sim_afterDistortion"+to_string(i)).c_str(), 1, 0, 1, 0);
-          reflCorrectToRegular(d_tilted, d_corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens);
+          reflCorrectToRegular(d_tilted, d_corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso);
           plt.plotData(d_corrected, MOD, 0, exposure, ("sim_afterCorrection"+to_string(i)).c_str(), 1, 0, 1, 0);
           cudaConvertFO(d_tilted);
           myMemcpyD2D(patterns[i], d_tilted, row*column*sizeof(Real));
@@ -434,7 +448,17 @@ class ptycho : public readConfig{
       random(objectWave, devstates);
       resize_cuda_image(row,column);
       pupilFunc(pupilpatternWave, pupilSize);
-      propagate_pupil.angularSpectrumPropagate(pupilpatternWave, pupilpatternWave);
+      if(tiltAngle != 0){
+        myCuDMalloc(complexFormat, d_pupil_copy, row*column);
+        myMemcpyD2D(d_pupil_copy, pupilpatternWave, row*column*sizeof(complexFormat));
+        if(aniso)
+          propagate_pupil.obliquePropagateFwdAniso(d_pupil_copy, pupilpatternWave, tiltAngle);
+        else
+          propagate_pupil.obliquePropagateFwd(d_pupil_copy, pupilpatternWave, tiltAngle);
+        myCuFree(d_pupil_copy);
+      } else {
+        propagate_pupil.angularSpectrumPropagate(pupilpatternWave, pupilpatternWave);
+      }
     }
     void updatePosition(int scanidx, complexFormat* obj, complexFormat* probe, Real* pattern, complexFormat* Fn){
       size_t n = row*column;
@@ -454,9 +478,9 @@ class ptycho : public readConfig{
       multiply(cachey, cachey, probe);
       myFFT(cachex, cachex);
       myFFT(cachey, cachey);
-      calcPartial(cache, cachex, Fn, pattern, beamstop);
+      calcPartial(cache, cachex, Fn, pattern, beamstop, UpdateParams{.delta = (Real)delta});
       findSum(cache, n, d_shift+scanidx);
-      calcPartial(cache, cachey, Fn, pattern, beamstop);
+      calcPartial(cache, cachey, Fn, pattern, beamstop, UpdateParams{.delta = (Real)delta});
       findSum(cache, n, d_shift+scanidx+nscan);
       myCuFree(cachex);
       myCuFree(cachey);
@@ -540,10 +564,28 @@ class ptycho : public readConfig{
       for (int i = 0 ; i < nscan ; i++) {
         iterOrder[i] = i;
       }
-      createCircleMask(tmp, row>>1, column>>1 , pupilSize/2);
+      // Create probe footprint mask from actual probe intensity (MOD2)
+      // Smooth with Gaussian low-pass to remove fine structure, then bitmap to 0/1
+      resize_cuda_image(row, column);
+      getMod2(tmp, pupilpatternWave);
+      // Gaussian smoothing in frequency domain (removes Airy rings / fine fringes)
+      myCuDMalloc(complexFormat, d_smooth, row*column);
+      extendToComplex(tmp, d_smooth);  // Real -> complexFormat (imag=0) on GPU
+      cudaConvertFO(d_smooth);         // display-centered -> FFT order
+      myFFT(d_smooth, d_smooth);       // real space -> frequency domain
+      applyGaussMult(d_smooth, d_smooth, 0.2f * row, true);  // moderate Gaussian LPF
+      cudaConvertFO(d_smooth);         // FFT order -> display-centered
+      myIFFT(d_smooth, d_smooth);      // frequency -> real space
+      cudaConvertFO(d_smooth);         // ensure display-centered output
+      getMod2(tmp, d_smooth);          // extract smoothed intensity as Real
+      myCuFree(d_smooth);
+      // Normalize to peak=1, then bitmap at 20% for hard 0/1 support
+      Real pMax = findMax(tmp, row*column);
+      if(pMax > 0) applyNorm(tmp, 1.0/pMax);
+      bitMap(tmp, tmp, 0.2f);
       myCuDMallocClean(Real, masksum, row_O*column_O);
       for (int i = 0 ; i < nscan; i++) {
-        addWindow(masksum, scanposx[i], scanposy[i], row_O, column_O, tmp, 1);
+        addWindow(masksum, WindowParams(scanposx[i], scanposy[i], row_O, column_O), tmp);
       }
       Real maxOverlap = findMax(masksum, row_O*column_O);
       resize_cuda_image(row_O,column_O);
@@ -551,7 +593,9 @@ class ptycho : public readConfig{
       bitMap(masksum, masksum, 0.5);
       resize_cuda_image(row,column);
       Real redundancy = findSum(masksum, row_O*column_O);
-      redundancy = (nscan*M_PI*pupilSize*pupilSize)/(4*redundancy);
+      // Use the actual thresholded probe intensity sum as reference area
+      Real probeArea = findSum(tmp, row*column);
+      redundancy = (nscan * probeArea) / redundancy;
       fmt::println("Max overlap = {}, Redundancy = {}", maxOverlap, redundancy - 1);
       Real tk = 0.5+sqrt(1.25);
       Real tkp1;
@@ -566,7 +610,7 @@ class ptycho : public readConfig{
         myCuDMalloc(Real, corrected, row*column);
         for(int i = 0; i < nscan; i++){
           cudaConvertFO(patterns[i]);
-          reflCorrectToRegular(patterns[i], corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens);
+          reflCorrectToRegular(patterns[i], corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso);
           myMemcpyD2D(patterns[i], corrected, row*column*sizeof(Real));
           cudaConvertFO(patterns[i]);
         }
@@ -623,7 +667,7 @@ class ptycho : public readConfig{
           Real posy = scanposy[i] + shifty[i];
           int shiftxpix = posx-round(posx);
           int shiftypix = posy-round(posy);
-          getWindow(objectWave, round(posx), round(posy), row_O, column_O, objCache);
+          getWindow(objectWave, WindowParams(round(posx), round(posy), row_O, column_O), objCache);
           bool shiftpix = fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3;
           if(shiftpix){
             shiftWave(objCache, shiftxpix, shiftypix);
@@ -652,14 +696,14 @@ class ptycho : public readConfig{
           add(esw, Fn, -1);
           //add(esw, Fn, -norm);
           if(iter < update_probe_iter) {
-            updateObject(objCache, pupilpatternWave, esw, probeMax);
+            updateObject(objCache, pupilpatternWave, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
           }else {
-            updateObjectAndProbeStep(objCache, pupilpatternWave, probeStep, esw,probeMax, objMax, probeStepSize);
+            updateObjectAndProbeStep(objCache, pupilpatternWave, probeStep, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax, .mod2maxObj = objMax, .objectStepsize = 0.5, .probeStepsize = probeStepSize});
           }
           if(shiftpix){
             shiftWave(objCache, -shiftxpix, -shiftypix);
           }
-          updateWindow(objectWave, round(posx), round(posy), row_O, column_O, objCache);
+          updateWindow(objectWave, WindowParams(round(posx), round(posy), row_O, column_O), objCache);
         }
         resize_cuda_image(row, column);
         if(iter >= update_probe_iter) {
@@ -710,7 +754,12 @@ class ptycho : public readConfig{
           //Real biasy = cimagf(middle);
           //shiftWave(pupilpatternWave, -biasx*row, -biasy*column);
           //shiftWave(probeStep, -biasx*row, -biasy*column);
-          propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWave, pupilpatternWave);
+          if(tiltAngle != 0){
+            if(aniso) propagate_pupil.obliquePropagateBwdAniso(pupilpatternWave, pupilpatternWave, tiltAngle);
+            else      propagate_pupil.obliquePropagateBwd(pupilpatternWave, pupilpatternWave, tiltAngle);
+          } else {
+            propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWave, pupilpatternWave);
+          }
           if(cancelFresnel) {
             propagate_complete.multiplyFresnelPhase(pupilpatternWave);
           }
@@ -738,8 +787,16 @@ class ptycho : public readConfig{
           if(cancelFresnel) {
             propagate_complete.removeFresnelPhase(pupilpatternWave);
           }
-          propagate_pupil.angularSpectrumPropagate(pupilpatternWave, pupilpatternWave);
-          myFFT(pupilpatternWave, esw); //just reuse esw, instread of allocating new memory
+          if(tiltAngle != 0){
+            myCuDMalloc(complexFormat, d_pupil_copy2, row*column);
+            myMemcpyD2D(d_pupil_copy2, pupilpatternWave, row*column*sizeof(complexFormat));
+            if(aniso) propagate_pupil.obliquePropagateFwdAniso(d_pupil_copy2, pupilpatternWave, tiltAngle);
+            else      propagate_pupil.obliquePropagateFwd(d_pupil_copy2, pupilpatternWave, tiltAngle);
+            myCuFree(d_pupil_copy2);
+          } else {
+            propagate_pupil.angularSpectrumPropagate(pupilpatternWave, pupilpatternWave);
+          }
+          myFFT(pupilpatternWave, esw); //just reuse esw, instead of allocating new memory
           cudaConvertFO(esw);
           getMod2(tmp, esw);
           middle = findMiddle(tmp);
@@ -843,7 +900,12 @@ class ptycho : public readConfig{
         myCuFree(d_propagated);
       }
 
-      propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWave, pupilpatternWave);
+      if(tiltAngle != 0){
+        if(aniso) propagate_pupil.obliquePropagateBwdAniso(pupilpatternWave, pupilpatternWave, tiltAngle);
+        else      propagate_pupil.obliquePropagateBwd(pupilpatternWave, pupilpatternWave, tiltAngle);
+      } else {
+        propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWave, pupilpatternWave);
+      }
       plt.plotData(pupilpatternWave, HSV, 0, 0.5, "recon_pupil", 0, 0, 1, "recon_pupil");
       if(positionUncertainty>1e-3){
         for(int i = 0 ; i < nscan; i++){
@@ -887,7 +949,11 @@ class ptycho : public readConfig{
       sz = row*column*sizeof(Real);
       resolution = lambda*d/pixelsize/row;
       int maxxy = readScan();
-      row_O = column_O = int(maxxy + row + 3)/4*4;
+      // With isotropic oblique propagation, probe footprint is elliptical (stretched by 1/cos(theta) along columns/x).
+      // With aniso propagation, probe is circular on stretched-pixel grid — no extra expansion needed.
+      Real stretchFactor = (!aniso && tiltAngle != 0) ? 1.0 / cos(tiltAngle) : 1.0;
+      row_O = int(maxxy + row + 3) / 4 * 4;
+      column_O = int((maxxy * stretchFactor + row + 3)) / 4 * 4;
       allocateMem();
       resize_cuda_image(row,column);
       if(useBS) {
@@ -919,7 +985,7 @@ class ptycho : public readConfig{
         Real posy = scanposy[i] + shifty[i];
         int shiftxpix = posx - round(posx);
         int shiftypix = posy - round(posy);
-        getWindow(objectWave, round(posx), round(posy), row_O, column_O, tmp);
+        getWindow(objectWave, WindowParams(round(posx), round(posy), row_O, column_O), tmp);
         if(fabs(shiftxpix)>1e-3 || fabs(shiftypix)>1e-3){
           shiftWave(tmp, shiftxpix, shiftypix);
         }
