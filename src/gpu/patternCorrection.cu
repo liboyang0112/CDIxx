@@ -246,9 +246,9 @@ cuFunc(reflSimulateAnisoKernel, (Real* input, Real* output,
 })
 
 // Aniso Correct (detector->grid): grid pixel -> Q via a_grid, invert tilt, periodic wrap
-cuFunc(reflCorrectAnisoKernel, (Real* input, Real* output, Real* beamstop,
+cuFunc(reflCorrectAnisoKernel, (Real* input, Real* output,
                             float sin_t, float cos_t, float a),
-       (input, output, beamstop, sin_t, cos_t, a), {
+       (input, output, sin_t, cos_t, a), {
   int index = blockIdx.x*blockDim.x+threadIdx.x;
   if(index >= cuda_row*cuda_column) return;
   int r = index / cuda_column;
@@ -301,9 +301,9 @@ cuFunc(reflCorrectAnisoKernel, (Real* input, Real* output, Real* beamstop,
 })
 
 // Aniso Sine Correct (detector->grid): Newton solve with a_grid, periodic wrap in x
-cuFunc(reflCorrectSineAnisoKernel, (Real* input, Real* output, Real* beamstop,
+cuFunc(reflCorrectSineAnisoKernel, (Real* input, Real* output,
                                 float sin_t, float cos_t, float a),
-       (input, output, beamstop, sin_t, cos_t, a), {
+       (input, output, sin_t, cos_t, a), {
   int index = blockIdx.x*blockDim.x+threadIdx.x;
   if(index >= cuda_row*cuda_column) return;
   int r = index / cuda_column;
@@ -316,12 +316,12 @@ cuFunc(reflCorrectSineAnisoKernel, (Real* input, Real* output, Real* beamstop,
   // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
   float u = target / cos_t;
   float w = sqrtf(1.0f - u*u - v*v);
-  if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
+  if(w < 1e-6f){ output[index] = 0; return; }
   float f = cos_t*u + sin_t*(1.0f-w) - target;
   float fp = cos_t + sin_t*u/w;
   u -= f/fp;
   w = sqrtf(1.0f - u*u - v*v);
-  if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
+  if(w < 1e-6f){ output[index] = 0; return; }
   f = cos_t*u + sin_t*(1.0f-w) - target;
   fp = cos_t + sin_t*u/w;
   u -= f/fp;

@@ -219,7 +219,7 @@ static int write_full(int fd, const void* buf, size_t n) {
     if(w<0){
       if(errno==EINTR)continue;
       if(errno==EAGAIN||errno==EWOULDBLOCK){
-        struct pollfd p={.fd=fd,.events=POLLOUT};
+        struct pollfd p={.fd=fd,.events=POLLOUT,.revents=0};
         if(poll(&p,1,2000)<=0)return -1;
         continue;
       }
@@ -233,7 +233,7 @@ static int write_full(int fd, const void* buf, size_t n) {
 static void* accept_fn(void* arg) {
   struct video* v = (struct video*)arg;
   while (v->streaming) {
-    struct pollfd pfd = {.fd=v->server_fd,.events=POLLIN};
+    struct pollfd pfd = {.fd=v->server_fd,.events=POLLIN,.revents=0};
     if (poll(&pfd,1,200)<=0) continue;
     int fd = accept(v->server_fd,NULL,NULL);
     if (fd<0) continue;
@@ -323,7 +323,8 @@ void* createVideo(const char* filepath, int row, int col, int fps, const char* s
     if (v->server_fd < 0) {
       fmt::println(stderr, "stream: socket() failed — file only");
     } else {
-      struct sockaddr_un a = {0};
+      struct sockaddr_un a;
+      memset(&a, 0, sizeof(a));
       a.sun_family = AF_UNIX;
       strncpy(a.sun_path, v->sock_path, sizeof(a.sun_path) - 1);
       if (bind(v->server_fd, (struct sockaddr*)&a, sizeof(a)) < 0 ||

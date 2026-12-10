@@ -283,7 +283,6 @@ class ptycho : public readConfig{
       Real* d_object_intensity = 0;
       Real* d_object_phase = 0;
       // Read object at original dimensions first
-      int origRowO = row_O, origColO = column_O;
       readComplexWaveFront(common.Intensity, common.Phase, d_object_intensity, d_object_phase, row_O, column_O);
       Real* pupil_intensity = readImage(pupil.Intensity, row, column);
       sz = row*column*sizeof(Real);

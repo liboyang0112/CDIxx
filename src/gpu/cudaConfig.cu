@@ -1477,7 +1477,8 @@ cuFunc(diffMax1D, (complexFormat* p), (p), {
     }
     })
 cuFunc(calcLpq1D, (complexFormat* out, complexFormat* p), (out, p), {
-    cudaIdx()
+    cuda1Idx()
+    int x = index/cuda_column;
     cuComplex tmp = p[index];
     if(x >= 1) tmp = sub(tmp, p[index-cuda_column]);
     out[index] = tmp;
