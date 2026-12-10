@@ -83,8 +83,8 @@ void cuPlotter::init(int rows_, int cols_, const char* prefix_){
   fmt::println("init plot {}, {}",rows_,cols_);
   rows=rows_;
   cols=cols_;
-  myMalloc(uint8_t, cv_cache, rows*cols*3);
-  myMalloc(pixeltype, cv_data, rows*cols);
+  cv_cache = (uint8_t*)myPinnedMalloc((size_t)rows*cols*3);
+  cv_data = myPinnedMalloc((size_t)rows*cols*sizeof(pixeltype));
   myCuMalloc(col_rgb, cuCache_data, rows*cols);
   if (prefix) {        // Free previous string if reinitializing
     free(const_cast<char*>(prefix));
@@ -97,17 +97,17 @@ void cuPlotter::init(int rows_, int cols_, const char* prefix_){
 
 void cuPlotter::freeMem(){
   if(cv_cache) {
-    ccmemMngr.returnCache(cv_cache);
-    ccmemMngr.returnCache(cv_data);
+    myPinnedFree(cv_cache);
+    myPinnedFree(cv_data);
     cv_cache = 0;
     cv_data = 0;
   }
   if(cv_float_data) {
-    ccmemMngr.returnCache(cv_float_data);
+    myPinnedFree(cv_float_data);
     cv_float_data = 0;
   }
   if(cv_complex_data){
-    ccmemMngr.returnCache(cv_complex_data);
+    myPinnedFree(cv_complex_data);
     cv_complex_data = 0;
   }
   if(cuCache_data) { memMngr.returnCache(cuCache_data); cuCache_data = 0; }
@@ -220,7 +220,7 @@ void cuPlotter::stopEncThread() {
 }
 void cuPlotter::saveComplex(complexFormat* cudaData, const char* label){
   if(!cv_complex_data){
-    myMalloc(Real, cv_complex_data, rows*cols*2);
+    cv_complex_data = myPinnedMalloc((size_t)rows*cols*2*sizeof(Real));
   }
   myMemcpyD2H(cv_complex_data, cudaData, rows*cols*sizeof(complexFormat));
   auto fname = (prefix + std::string(label)+".bin");
@@ -229,7 +229,7 @@ void cuPlotter::saveComplex(complexFormat* cudaData, const char* label){
 }
 void cuPlotter::saveFloat(Real* cudaData, const char* label){
   if(!cv_float_data){
-    myMalloc(Real, cv_float_data, rows*cols);
+    cv_float_data = myPinnedMalloc((size_t)rows*cols*sizeof(Real));
   }
   myMemcpyD2H(cv_float_data, cudaData, rows*cols*sizeof(Real));
   auto fname = (prefix + std::string(label)+".bin");
@@ -241,7 +241,7 @@ cuPlotter::~cuPlotter(){
   if (prefix) {
     free(const_cast<char*>(prefix));
   }
-  freeMem();
+  // No CUDA frees here: runs at process exit, when the driver may be shutting down.
   pthread_mutex_destroy(&enc_mutex);
   pthread_cond_destroy(&enc_cond);
   pthread_cond_destroy(&done_cond);

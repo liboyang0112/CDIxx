@@ -54,15 +54,9 @@ void myMemcpyD2D(void* d, void* s, size_t sz){
 void myMemcpyD2H(void* d, void* s, size_t sz){
   gpuErrchk(cudaMemcpy(d, s, sz, cudaMemcpyDeviceToHost));
 }
-void myMemcpyH2DAsync(void* d, void* s, size_t sz){
-  gpuErrchk(cudaMemcpy(d, s, sz, cudaMemcpyHostToDevice));
-}
-void myMemcpyD2DAsync(void* d, void* s, size_t sz){
-  gpuErrchk(cudaMemcpy(d, s, sz, cudaMemcpyDeviceToDevice));
-}
-void myMemcpyD2HAsync(void* d, void* s, size_t sz){
-  gpuErrchk(cudaMemcpyAsync(d, s, sz, cudaMemcpyDeviceToHost));
-}
+// Pinned (page-locked) host memory: ~2x faster D2H/H2D than pageable malloc.
+void* myPinnedMalloc(size_t sz){ void* p=0; gpuErrchk(cudaHostAlloc(&p, sz, cudaHostAllocDefault)); return p; }
+void myPinnedFree(void* p){ if(p) gpuErrchk(cudaFreeHost(p)); }
 void clearCuMem(void* ptr, size_t sz){
   gpuErrchk(cudaMemset(ptr, 0, sz));
 }
@@ -455,6 +449,10 @@ void applyNorm(complexFormat* data, complexFormat factor){
 }
 void applyNorm(complexFormat* data, Real factor){
   E1c(data, data, x*factor);
+}
+// Fused: a = a - b*c (one kernel; replaces applyNorm(b,c)+add(a,b,-c) with identical arithmetic order)
+void subNorm(complexFormat* a, complexFormat* b, Real c){
+  E2c(a, a, b, make_float2(x.x - y.x*c, x.y - y.y*c));
 }
 void applyNorm(Real* data, Real factor){
   E1r(data, data, x*factor);
@@ -1052,6 +1050,71 @@ void getMod(Real* mod, Real* amp){
 }
 void getReal(Real* mod, complexFormat* amp, Real norm){
   E1c(mod, amp, x.x*norm);
+}
+// Fused weighted-centroid reduction (backs findMiddle): out3={sum(m*fx),sum(m*fy),sum(m)} in one pass.
+__device__ __forceinline__ void centroidAccum(Real m, int i, int rows, int cols, Real& s0, Real& s1, Real& s2){
+  int r = i/cols, c = i%cols;
+  s2 += m;
+  s0 += m*((r+0.5)/rows-0.5);
+  s1 += m*((c+0.5)/cols-0.5);
+}
+__device__ __forceinline__ void centroidBlockReduce(Real s0, Real s1, Real s2, Real* partial){
+  __shared__ Real sh[3*256];
+  sh[threadIdx.x]       = s0;
+  sh[threadIdx.x+256]   = s1;
+  sh[threadIdx.x+2*256] = s2;
+  __syncthreads();
+  #pragma unroll
+  for(unsigned s=128; s>0; s>>=1){
+    if(threadIdx.x < s){
+      sh[threadIdx.x]       += sh[threadIdx.x+s];
+      sh[threadIdx.x+256]   += sh[threadIdx.x+s+256];
+      sh[threadIdx.x+2*256] += sh[threadIdx.x+s+2*256];
+    }
+    __syncthreads();
+  }
+  if(threadIdx.x==0){
+    partial[blockIdx.x*3]   = sh[0];
+    partial[blockIdx.x*3+1] = sh[256];
+    partial[blockIdx.x*3+2] = sh[512];
+  }
+}
+__global__ void k_centroidReal(const Real* mod, int num, int rows, int cols, Real* partial){
+  Real s0=0, s1=0, s2=0;
+  int stride = gridDim.x*blockDim.x;
+  for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<num; i+=stride)
+    centroidAccum(mod[i], i, rows, cols, s0, s1, s2);
+  centroidBlockReduce(s0, s1, s2, partial);
+}
+__global__ void k_centroidComplex(const complexFormat* z, int num, int rows, int cols, Real* partial){
+  Real s0=0, s1=0, s2=0;
+  int stride = gridDim.x*blockDim.x;
+  for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<num; i+=stride)
+    centroidAccum(cabs(z[i]), i, rows, cols, s0, s1, s2);
+  centroidBlockReduce(s0, s1, s2, partial);
+}
+__global__ void k_centroidFinal(const Real* partial, int nblocks, Real* out3){
+  int c = threadIdx.x;
+  if(c >= 3) return;
+  Real s = 0;
+  for(int b=0; b<nblocks; b++) s += partial[b*3+c];
+  out3[c] = s;
+}
+void findMiddleSums(const Real* d_mod, int num, int rows, int cols, Real* d_out3){
+  if(num<=0 || rows<=0 || cols<=0) return;
+  int nblocks = (num+255)/256; if(nblocks>1024) nblocks=1024;
+  Real* partial = (Real*)memMngr.borrowCache((size_t)nblocks*3*sizeof(Real));
+  k_centroidReal<<<nblocks,256>>>(d_mod, num, rows, cols, partial);
+  k_centroidFinal<<<1,32>>>(partial, nblocks, d_out3);
+  memMngr.returnCache(partial);
+}
+void findMiddleSumsC(const complexFormat* d_z, int num, int rows, int cols, Real* d_out3){
+  if(num<=0 || rows<=0 || cols<=0) return;
+  int nblocks = (num+255)/256; if(nblocks>1024) nblocks=1024;
+  Real* partial = (Real*)memMngr.borrowCache((size_t)nblocks*3*sizeof(Real));
+  k_centroidComplex<<<nblocks,256>>>(d_z, num, rows, cols, partial);
+  k_centroidFinal<<<1,32>>>(partial, nblocks, d_out3);
+  memMngr.returnCache(partial);
 }
 void addReal(Real* mod, complexFormat* amp, Real norm){
   EL2(mod, mod, amp,

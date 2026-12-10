@@ -27,6 +27,9 @@ struct WindowParams {
 void applySupport(Real* image, Real* support);
 void multiplyProbe(complexFormat* object, complexFormat* probe, complexFormat* U, WindowParams w, complexFormat *window = 0);
 void getWindow(complexFormat* object, WindowParams w, complexFormat *window);
+void windowMultiply(complexFormat* object, WindowParams w, complexFormat* pupil, complexFormat* esw, complexFormat* window);
+// Fused getWindow+multiply+Fresnel phase for the non-shift path (see ptycho.cu).
+void windowMultiplyFresnel(complexFormat* object, WindowParams w, complexFormat* pupil, complexFormat* esw, complexFormat* window, Real phaseFactor);
 void updateWindow(complexFormat* object, WindowParams w, complexFormat *window);
 void addWindow(complexFormat* object, WindowParams w, complexFormat *window);
 void addWindow(Real* object, WindowParams w, Real *window);

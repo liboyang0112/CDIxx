@@ -666,12 +666,15 @@ class ptycho : public readConfig{
           Real posy = scanposy[i] + shifty[i];
           int shiftxpix = posx-round(posx);
           int shiftypix = posy-round(posy);
-          getWindow(objectWave, WindowParams(round(posx), round(posy), row_O, column_O), objCache);
           bool shiftpix = fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3;
+          WindowParams wp(round(posx), round(posy), row_O, column_O);
           if(shiftpix){
+            getWindow(objectWave, wp, objCache);
             shiftWave(objCache, shiftxpix, shiftypix);
+            multiply(esw, pupilpatternWave, objCache);
+          } else {
+            windowMultiply(objectWave, wp, pupilpatternWave, esw, objCache);
           }
-          multiply(esw, pupilpatternWave, objCache);
           myFFT(esw,Fn);
           if(iter == nIter - 1){
             verbose(4,plt.plotData(Fn, MOD2, 1, exposure/(row*column), ("ptycho_recon_pattern" + to_string(i)).c_str(), 1, 0, 1, 0));
@@ -690,10 +693,8 @@ class ptycho : public readConfig{
               applyMod(Fn, patterns[i],beamstop, noiseLevel, norm);
           }
           myIFFT(Fn,Fn);
-          applyNorm(Fn, norm);
+          subNorm(esw, Fn, norm);   // fused: esw -= Fn*norm (was applyNorm(Fn,norm)+add(esw,Fn,-1))
           //if(doUpdatePosition) updatePosition(i, objCache, pupilpatternWave, Fn);
-          add(esw, Fn, -1);
-          //add(esw, Fn, -norm);
           if(iter < update_probe_iter) {
             updateObject(objCache, pupilpatternWave, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
           }else {

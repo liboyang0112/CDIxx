@@ -58,14 +58,7 @@ complexFormat findMiddle(complexFormat* d_in, int num){
   if(num==0) num = memMngr.getSize(d_in)/sizeof(complexFormat);
   myCuDMalloc(Real, out, 3);
   myDMalloc(Real, h_out, 3);
-  myCuDMalloc(Real, tmp, num);
-  getMod(tmp,d_in);
-  findSum(tmp, num, out+2);
-  multiplyx(d_in,tmp);
-  findSum(tmp, num, out);
-  multiplyy(d_in,tmp);
-  findSum(tmp, num, out+1);
-  myCuFree(tmp);
+  findMiddleSumsC(d_in, num, getCudaRows(), getCudaCols(), out);
   myMemcpyD2H(h_out, out, 3*sizeof(Real));
   myCuFree(out);
   myFree(h_out);
@@ -73,15 +66,9 @@ complexFormat findMiddle(complexFormat* d_in, int num){
 };
 complexFormat findMiddle(Real* d_in, int num){
   if(num==0) num = memMngr.getSize(d_in)/sizeof(Real);
-  myCuDMalloc(Real, tmp, num);
   myCuDMalloc(Real, out, 3);
   myDMalloc(Real, h_out, 3);
-  findSum(d_in, num, out+2);
-  multiplyx(d_in,tmp);
-  findSum(tmp, num, out);
-  multiplyy(d_in,tmp);
-  findSum(tmp, num, out+1);
-  myCuFree(tmp);
+  findMiddleSums(d_in, num, getCudaRows(), getCudaCols(), out);
   myMemcpyD2H(h_out, out, 3*sizeof(Real));
   myCuFree(out);
   myFree(h_out);

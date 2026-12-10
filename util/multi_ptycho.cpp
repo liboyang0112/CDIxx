@@ -617,14 +617,22 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             int shiftxpix = posx-round(posx);
             int shiftypix = posy-round(posy);
             bool shiftpix = fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3;
-            getWindow(objectWaves[il], WindowParams(round(posx), round(posy), row_O, column_O), objCaches[il]);
+            WindowParams wp(round(posx), round(posy), row_O, column_O);
             if(shiftpix){
+              getWindow(objectWaves[il], wp, objCaches[il]);
               shiftWave(objCaches[il], shiftxpix, shiftypix);
-            }
-            multiply(esws[il], pupilpatternWaves[il], objCaches[il]);
-            if(isFresnel) {
+              multiply(esws[il], pupilpatternWaves[il], objCaches[il]);
+              if(isFresnel) {
+                propagate_esw.lambda = lambdas[il]*lambda;
+                propagate_esw.multiplyFresnelPhase(esws[il]);
+              }
+            } else if(isFresnel) {
+              // Fused non-shift path: 1 launch instead of 3; phaseFactor mirrors propagator.
               propagate_esw.lambda = lambdas[il]*lambda;
-              propagate_esw.multiplyFresnelPhase(esws[il]);
+              Real phaseFactor = M_PI*propagate_esw.lambda*propagate_esw.distance/(sq(propagate_esw.pixelsize*propagate_esw.row));
+              windowMultiplyFresnel(objectWaves[il], wp, pupilpatternWaves[il], esws[il], objCaches[il], phaseFactor);
+            } else {
+              windowMultiply(objectWaves[il], wp, pupilpatternWaves[il], esws[il], objCaches[il]);
             }
             myFFT(esws[il],Fns[il]);
             if(il == 0) getMod2(patternSum, Fns[0]);

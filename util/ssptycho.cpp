@@ -385,8 +385,7 @@ class ssptycho : public readConfig{
         if(iter == nIter-1) plt.plotData(Fn, MOD2, 1, exposure/(row*column), "recon_pattern.jpg", 1, 0, 1, 0);
         applyModAccurate(Fn, pattern, beamstop, norm);
         myIFFT(Fn, Fn);
-        applyNorm(Fn, norm);
-        add(esw, Fn, -1);
+        subNorm(esw, Fn, norm);   // fused: esw -= Fn*norm
         if(iter < update_probe_iter) {
           updateObject(objectWave, pupilpatternWave, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
         }else {

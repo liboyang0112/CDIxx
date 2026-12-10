@@ -20,6 +20,31 @@ cuFunc(getWindow,(complexFormat* object, WindowParams w, complexFormat *window),
   window[index] = tmp;
 })
 
+// Fused getWindow+multiply (non-shift): window=object[..]; esw=pupil*window. 2 launches -> 1.
+cuFunc(windowMultiply,(complexFormat* object, WindowParams w, complexFormat* pupil, complexFormat* esw, complexFormat* window),(object,w,pupil,esw,window),{
+  cudaIdx();
+  cuComplex tmp;
+  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) tmp.x = tmp.y = 0;
+  else tmp =  object[(x+w.shiftx)*w.objcol+y+w.shifty];
+  window[index] = tmp;
+  esw[index] = pupil[index] * tmp;
+})
+
+// Fused getWindow+multiply+Fresnel (non-shift path); mirrors multiplyFresnelPhase_Device.
+cuFunc(windowMultiplyFresnel,(complexFormat* object, WindowParams w, complexFormat* pupil, complexFormat* esw, complexFormat* window, Real phaseFactor),(object,w,pupil,esw,window,phaseFactor),{
+  cudaIdx();
+  cuComplex tmp;
+  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) tmp.x = tmp.y = 0;
+  else tmp =  object[(x+w.shiftx)*w.objcol+y+w.shifty];
+  window[index] = tmp;
+  cuComplex e = pupil[index] * tmp;
+  Real phase = phaseFactor*(sq(x-(cuda_row>>1))+sq(y-(cuda_column>>1)));
+  cuComplex p;
+  sincosf(phase, &p.y, &p.x);
+  if(cabs(e)!=0) e *= p;
+  esw[index] = e;
+})
+
 cuFunc(updateWindow,(complexFormat* object, WindowParams w, complexFormat *window),(object,w,window),{
   cudaIdx();
   if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) return;
