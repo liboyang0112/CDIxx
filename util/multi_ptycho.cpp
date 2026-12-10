@@ -571,7 +571,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           getMod2(maxCache, pupilpatternWaves[il]);
           findMax(maxCache, row*column ,d_norm);
           if(iter >= update_probe_iter) {
-            if(1){ // masksum-based objMax
+            if(0){ // masksum-based objMax
               resize_cuda_image(row_O,column_O);
               getMod2(maxCache, objectWaves[il]);
               multiply(maxCache, maxCache, masksums[il]);
@@ -755,7 +755,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
                 zernike_compute(zernike[il], zernikeCrop, Real(widths[il]-1)/2, Real(widths[il]-1)/2, Real(widths[il])/2, 5e-6, zernike_coeff + il*nmodes);
               }
               resize_cuda_image(nlambda, nmodes);
-              FISTA_1D_step(zernike_coeff, zernike_coeff, 1e-3, nmodes*nlambda*sizeof(complexFormat));
+              FISTA_1D_step(zernike_coeff, zernike_coeff, 1e-4, nmodes*nlambda*sizeof(complexFormat));
             }
             loop(il, nlambda){
               if(dozernike){

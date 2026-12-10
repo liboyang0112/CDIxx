@@ -812,7 +812,7 @@ class ptycho : public readConfig{
 
       // === Probe propagation visualization ===
       {
-        Real stepsize = -100;  // microns, backward propagation
+        Real stepsize = -20;  // microns, backward propagation
         Real start = 0;
         Real end = -20000;  // -20mm
         int steps = (int)((end - start) / stepsize);
