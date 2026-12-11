@@ -212,31 +212,25 @@ float* svd_get_V_matrix(int handle) {
     return ctx->d_V;
 }
 
-// Example usage
+// Example usage: A composed of column vectors (images as columns)
 void example_usage() {
-    // Define matrix A
-    const int M = 5;
-    const int N = 3;
-    float A[M][N] = {
-        {1.0, 2.0, 3.0},
-        {4.0, 5.0, 6.0},
-        {7.0, 8.0, 9.0},
-        {10.0, 11.0, 12.0},
-        {13.0, 14.0, 15.0}
+    // Define matrix A with images as column vectors (column-major)
+    const int M = 5;   // pixels per image
+    const int N = 3;   // number of images/wavelengths
+    
+    float A[M * N] = {
+        1.0, 2.0, 3.0, 4.0, 5.0,     // col 0: image 1
+        6.0, 7.0, 8.0, 9.0, 10.0,    // col 1: image 2
+        11.0, 12.0, 13.0, 14.0, 15.0 // col 2: image 3
     };
 
-    // Allocate device memory for A (transpose to column-major for cuSOLVER)
+    // Allocate device memory for A (already column-major)
     float *d_A;
     if (cudaMalloc((void**)&d_A, M * N * sizeof(float)) != cudaSuccess) {
         fprintf(stderr, "Failed to allocate device memory for A\n");
         return;
     }
-    // Transpose: cuSOLVER expects column-major, C array is row-major
-    float A_col[N][M];
-    for (int i = 0; i < M; i++)
-        for (int j = 0; j < N; j++)
-            A_col[j][i] = A[i][j];
-    if (cudaMemcpy(d_A, A_col, M * N * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess) {
+    if (cudaMemcpy(d_A, A, M * N * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess) {
         fprintf(stderr, "Failed to copy A to device\n");
         cudaFree(d_A);
         return;
@@ -274,22 +268,22 @@ void example_usage() {
                 fprintf(stderr, "Failed to copy singular values to host\n");
             }
 
-            // Copy U matrix (M×M) and print (row-major layout)
+            // Copy U matrix (M×M) and print (column-major per LAPACK convention)
             float U_host[M * M];
             if (cudaMemcpy(U_host, d_U, M * M * sizeof(float), cudaMemcpyDeviceToHost) == cudaSuccess) {
-                printf("\nU matrix (%dx%d, row-major):\n", M, M);
-                for (int i = 0; i < M; i++) {
-                    for (int k = 0; k < M; k++) {
-                        printf("%8.4f ", U_host[i * M + k]);
+                printf("\nU matrix (%dx%d, column-major):\n", M, M);
+                for (int j = 0; j < M; j++) {
+                    for (int i = 0; i < M; i++) {
+                        printf("%8.4f ", U_host[j * M + i]);
                     }
                     printf("\n");
                 }
             }
 
-            // Copy V matrix (N×N) and print (column-major layout)
+            // Copy VT matrix (N×N) and print (cuSOLVER returns V^T, column-major)
             float V_host[N * N];
             if (cudaMemcpy(V_host, d_V, N * N * sizeof(float), cudaMemcpyDeviceToHost) == cudaSuccess) {
-                printf("\nV matrix (%dx%d, column-major):\n", N, N);
+                printf("\nVT matrix (%dx%d, column-major; this is V^T):\n", N, N);
                 for (int j = 0; j < N; j++) {
                     for (int i = 0; i < N; i++) {
                         printf("%8.4f ", V_host[j * N + i]);
@@ -298,17 +292,17 @@ void example_usage() {
                 }
             }
 
-            // Verify: A ≈ U * diag(S) * V^T
-            // Empirically: U is row-major, V is column-major (confirmed by testSVD_run)
-            printf("\nReconstruction check (U*S*V^T vs A):\n");
+            // Verify: A ≈ U * Σ * V^T  (cuSOLVER returns VT, not V)
+            // Both U and VT are column-major per LAPACK convention
+            printf("\nReconstruction check (U*S*VT vs A):\n");
             float recon[M][N];
             for (int i = 0; i < M; i++) {
                 for (int j = 0; j < N; j++) {
                     float sum = 0;
                     for (int k = 0; k < N; k++) {
-                        // U(i,k) in row-major: U_host[i*M + k]
-                        // V(j,k) in col-major: V_host[k*N + j]
-                        sum += U_host[i * M + k] * singular[k] * V_host[k * N + j];
+                        // U(i,k) col-major: U_host[k*M + i]
+                        // VT(k,j) col-major: V_host[j*N + k]  (what we call "V" is actually VT)
+                        sum += U_host[k * M + i] * singular[k] * V_host[j * N + k];
                     }
                     recon[i][j] = sum;
                 }
@@ -319,7 +313,7 @@ void example_usage() {
                 }
                 printf("   | original: ");
                 for (int j = 0; j < N; j++) {
-                    printf("%8.4f ", A[i][j]);
+                    printf("%8.4f ", A[j * M + i]);  // column-major: A(col*j + row*i)
                 }
                 printf("\n");
             }
@@ -329,9 +323,4 @@ void example_usage() {
     // Clean up
     cudaFree(d_A);
     svd_destroy(handle);
-}
-
-int main() {
-    example_usage();
-    return 0;
 }
