@@ -212,6 +212,7 @@ Real broadBand::init(int nrow, int ncol, double* lambdasi, double* spectrumi, in
     fmt::println("{}: ({},{})={:f}",i, rows[i],cols[i],spectra[i]/=spectrumi[narray-1]);
     createPlan( locplan+i, rows[i], cols[i]);
   }
+  myCuMalloc(complexFormat, padding_cache, rows[nlambda-1]*cols[nlambda-1]);
   fmt::ostream spectrafile = fmt::output_file("spectra.txt");
   for(int i = 0; i < nlambda; i++){
     spectrafile.print("{} {}\n",1+stepsize*i+skiplambda,spectra[i]/narray*nlambda);

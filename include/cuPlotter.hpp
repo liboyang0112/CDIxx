@@ -13,8 +13,9 @@ enum mode {MOD2,MOD, REAL, IMAG, PHASE, HSV, PUREHSV};
 
 class cuPlotter
 {
-  int rows;
-  int cols;
+  int rows = 0;
+  int cols = 0;
+  size_t max_pixels = 0; // grow-only alloc cap: init reallocates only when rows*cols exceeds this
   void *cuCache_data = 0; //cv format
   void *cv_data = 0; //cv_data = cv_cache->data
   void *cv_complex_data = 0; //cv_data = cv_cache->data
@@ -55,6 +56,7 @@ class cuPlotter
     }
   }
   void init(int rows_, int cols_, const char* prefix_ = "./");
+  void growTo(size_t pixels); // grow-only buffer cap; plotData self-sizes from resize_cuda_image dims
   int initVideo(const char* filename, int fps = 24, bool preview = 0, bool online = 0);
   void saveVideo(int handle = 0);
   void freeMem();

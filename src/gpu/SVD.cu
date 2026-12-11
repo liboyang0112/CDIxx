@@ -102,9 +102,9 @@ int svd_init(int M, int N) {
     // Query workspace size
     if (cusolverDnSgesvd_bufferSize(ctx->handle, M, N, &ctx->lwork) != CUSOLVER_STATUS_SUCCESS) {
         cusolverDnDestroy(ctx->handle);
-        myCuFree(ctx->d_U);
-        myCuFree(ctx->d_V);
-        myCuFree(ctx->d_S);
+        cudaFree(ctx->d_U);
+        cudaFree(ctx->d_V);
+        cudaFree(ctx->d_S);
         free(ctx);
         svd_set_error("Failed to query workspace size");
         return -1;
@@ -112,9 +112,9 @@ int svd_init(int M, int N) {
 
     if (cudaMalloc((void**)&ctx->work, ctx->lwork * sizeof(float)) != cudaSuccess) {
         cusolverDnDestroy(ctx->handle);
-        myCuFree(ctx->d_U);
-        myCuFree(ctx->d_V);
-        myCuFree(ctx->d_S);
+        cudaFree(ctx->d_U);
+        cudaFree(ctx->d_V);
+        cudaFree(ctx->d_S);
         free(ctx);
         svd_set_error("Failed to allocate workspace memory");
         return -1;
@@ -168,10 +168,10 @@ int svd_destroy(int handle) {
     }
 
     // Free device memory
-    myCuFree(ctx->d_U);
-    myCuFree(ctx->d_V);
-    myCuFree(ctx->d_S);
-    myCuFree(ctx->work);
+    cudaFree(ctx->d_U);
+    cudaFree(ctx->d_V);
+    cudaFree(ctx->d_S);
+    cudaFree(ctx->work);
 
     // Destroy cuSOLVER handle
     cusolverDnDestroy(ctx->handle);
@@ -225,15 +225,20 @@ void example_usage() {
         {13.0, 14.0, 15.0}
     };
 
-    // Allocate device memory for A
+    // Allocate device memory for A (transpose to column-major for cuSOLVER)
     float *d_A;
     if (cudaMalloc((void**)&d_A, M * N * sizeof(float)) != cudaSuccess) {
         fprintf(stderr, "Failed to allocate device memory for A\n");
         return;
     }
-    if (cudaMemcpy(d_A, A, M * N * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess) {
+    // Transpose: cuSOLVER expects column-major, C array is row-major
+    float A_col[N][M];
+    for (int i = 0; i < M; i++)
+        for (int j = 0; j < N; j++)
+            A_col[j][i] = A[i][j];
+    if (cudaMemcpy(d_A, A_col, M * N * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess) {
         fprintf(stderr, "Failed to copy A to device\n");
-        myCuFree(d_A);
+        cudaFree(d_A);
         return;
     }
 
@@ -241,7 +246,7 @@ void example_usage() {
     int handle = svd_init(M, N);
     if (handle == -1) {
         fprintf(stderr, "Failed to initialize SVD context: %s\n", svd_get_last_error());
-        myCuFree(d_A);
+        cudaFree(d_A);
         return;
     }
 
@@ -268,11 +273,61 @@ void example_usage() {
             } else {
                 fprintf(stderr, "Failed to copy singular values to host\n");
             }
+
+            // Copy U matrix (M×M) and print (row-major layout)
+            float U_host[M * M];
+            if (cudaMemcpy(U_host, d_U, M * M * sizeof(float), cudaMemcpyDeviceToHost) == cudaSuccess) {
+                printf("\nU matrix (%dx%d, row-major):\n", M, M);
+                for (int i = 0; i < M; i++) {
+                    for (int k = 0; k < M; k++) {
+                        printf("%8.4f ", U_host[i * M + k]);
+                    }
+                    printf("\n");
+                }
+            }
+
+            // Copy V matrix (N×N) and print (column-major layout)
+            float V_host[N * N];
+            if (cudaMemcpy(V_host, d_V, N * N * sizeof(float), cudaMemcpyDeviceToHost) == cudaSuccess) {
+                printf("\nV matrix (%dx%d, column-major):\n", N, N);
+                for (int j = 0; j < N; j++) {
+                    for (int i = 0; i < N; i++) {
+                        printf("%8.4f ", V_host[j * N + i]);
+                    }
+                    printf("\n");
+                }
+            }
+
+            // Verify: A ≈ U * diag(S) * V^T
+            // Empirically: U is row-major, V is column-major (confirmed by testSVD_run)
+            printf("\nReconstruction check (U*S*V^T vs A):\n");
+            float recon[M][N];
+            for (int i = 0; i < M; i++) {
+                for (int j = 0; j < N; j++) {
+                    float sum = 0;
+                    for (int k = 0; k < N; k++) {
+                        // U(i,k) in row-major: U_host[i*M + k]
+                        // V(j,k) in col-major: V_host[k*N + j]
+                        sum += U_host[i * M + k] * singular[k] * V_host[k * N + j];
+                    }
+                    recon[i][j] = sum;
+                }
+            }
+            for (int i = 0; i < M; i++) {
+                for (int j = 0; j < N; j++) {
+                    printf("%8.4f ", recon[i][j]);
+                }
+                printf("   | original: ");
+                for (int j = 0; j < N; j++) {
+                    printf("%8.4f ", A[i][j]);
+                }
+                printf("\n");
+            }
         }
     }
 
     // Clean up
-    myCuFree(d_A);
+    cudaFree(d_A);
     svd_destroy(handle);
 }
 

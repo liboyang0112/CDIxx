@@ -55,7 +55,7 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
   myCuDMalloc(complexFormat, fftb, sz);
   init_fft(row,column);
   resize_cuda_image(row, column);
-  bool doFISTA = true;//0.1;
+  bool doFISTA = false;//0.1;
   if(restart) {
     //myMemcpyD2D(d_output, d_input, sz);
     //zeroEdge( d_output, 150);
@@ -94,6 +94,8 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
     }
   }else myCuMalloc(complexFormat, fbi, sz);
   // Real tk = 1;
+  Real tk = 0.5+sqrt(1.25);
+  Real tkp1;
   bool calcDeltab = 0;
   myDMalloc(double, matrix, nlambda*nlambda);
   myDMalloc(double, right, nlambda);
@@ -206,7 +208,18 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
         add(patternstep, fbi, spectra[j]);
       }
       if(doFISTA){
-        //updateMomentum( patternstep, momentum, 2*beta1);
+        add(d_output, patternstep, 2);
+        if(noiseLevel){
+          getReal( (Real*)fbi,d_output);
+          FISTA((Real*)fbi, (Real*)fbi, 1e-7*sqrt(noiseLevel), 1, &applyC);
+          extendToComplex( (Real*)fbi, d_output);
+        }
+        forcePositive(d_output);
+        tkp1 = 0.5+sqrt(0.25+tk*tk);
+        add(momentum, d_output, momentum, -1);
+        add(momentum, d_output, momentum, (tk-1)/tkp1);
+        complexFormat* tmp = d_output; d_output = momentum; momentum = tmp;
+        tk = tkp1;
       }else{
         add( d_output, patternstep, 1.4);
       }

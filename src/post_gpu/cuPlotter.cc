@@ -77,15 +77,20 @@ bool ensureDirExists(const std::string& path) {
     }
     return false; // Empty path or other invalid input
 }
+void cuPlotter::growTo(size_t pixels){ // grow-only: realloc only when pixels exceeds the allocated cap
+  if(pixels <= max_pixels) return;
+  freeMem();
+  max_pixels = pixels;
+  cv_cache = (uint8_t*)myPinnedMalloc(max_pixels*3);
+  cv_data = myPinnedMalloc(max_pixels*sizeof(pixeltype));
+  myCuMalloc(col_rgb, cuCache_data, max_pixels);
+}
 void cuPlotter::init(int rows_, int cols_, const char* prefix_){
   if(rows==rows_ && cols==cols_) return;
-  freeMem();
-  fmt::println("init plot {}, {}",rows_,cols_);
   rows=rows_;
   cols=cols_;
-  cv_cache = (uint8_t*)myPinnedMalloc((size_t)rows*cols*3);
-  cv_data = myPinnedMalloc((size_t)rows*cols*sizeof(pixeltype));
-  myCuMalloc(col_rgb, cuCache_data, rows*cols);
+  growTo((size_t)rows_*cols_);
+  fmt::println("init plot {} {} (alloc max {})",rows_,cols_,max_pixels);
   if (prefix) {        // Free previous string if reinitializing
     free(const_cast<char*>(prefix));
   }
@@ -122,7 +127,7 @@ void cuPlotter::plotData(complexFormat* cudaData, mode m, bool isFrequency, Real
 
 // compute into cuCache_data: pixeltype (gray) or col_rgb (color)
 void cuPlotter::plotImpl(const void* cudaData, bool isComplex, mode m, bool isFrequency, Real decay, const char* label, bool islog, bool isFlip, bool isColor, const char* caption){
-  if(!cuCache_data) myCuMalloc(col_rgb, cuCache_data, rows*cols);
+  growTo((size_t)getCudaRows()*getCudaCols());   // self-size buffer from the live image dims
   if(m == HSV || m == PUREHSV){
     // color wavefront: hue = phase, saturation = |amp| (PUREHSV forces |amp| := 1)
     process_rgb((complexFormat*)cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, (m == PUREHSV));
@@ -168,18 +173,18 @@ void cuPlotter::output(const char* label, const char* caption, bool isColor){
   }
   if(isColor) {
     if(isJPG) {
-      writeJPEG_GPU(cuCache_data, rows, cols, (prefix + fname).c_str(), 100);
+      writeJPEG_GPU(cuCache_data, getCudaRows(), getCudaCols(), (prefix + fname).c_str(), 100);
     } else {
-      myMemcpyD2H(cv_cache, cuCache_data, rows*cols*sizeof(col_rgb));
+      myMemcpyD2H(cv_cache, cuCache_data, (size_t)getCudaRows()*getCudaCols()*sizeof(col_rgb));
       char color[3] = {-1,0,0};
-      if(caption) putText(caption, 0, rows-1, rows, cols, cv_cache, 1, color);
-      writePng((prefix + fname).c_str(), cv_cache, rows, cols, 8, 1);
+      if(caption) putText(caption, 0, getCudaRows()-1, getCudaRows(), getCudaCols(), cv_cache, 1, color);
+      writePng((prefix + fname).c_str(), cv_cache, getCudaRows(), getCudaCols(), 8, 1);
     }
   } else {
-    myMemcpyD2H(cv_data, cuCache_data, rows*cols*sizeof(pixeltype));
+    myMemcpyD2H(cv_data, cuCache_data, (size_t)getCudaRows()*getCudaCols()*sizeof(pixeltype));
     pixeltype color = -1;
-    if(caption) putText(caption, 0, rows-1, rows, cols, cv_data, 0, &color);
-    writePng((prefix + fname).c_str(), cv_data, rows, cols, CCDBits, 0);
+    if(caption) putText(caption, 0, getCudaRows()-1, getCudaRows(), getCudaCols(), cv_data, 0, &color);
+    writePng((prefix + fname).c_str(), cv_data, getCudaRows(), getCudaCols(), CCDBits, 0);
   }
   fmt::println("written to file {}", prefix + fname);
 }
@@ -220,21 +225,21 @@ void cuPlotter::stopEncThread() {
 }
 void cuPlotter::saveComplex(complexFormat* cudaData, const char* label){
   if(!cv_complex_data){
-    cv_complex_data = myPinnedMalloc((size_t)rows*cols*2*sizeof(Real));
+    cv_complex_data = myPinnedMalloc(max_pixels*2*sizeof(Real));
   }
-  myMemcpyD2H(cv_complex_data, cudaData, rows*cols*sizeof(complexFormat));
+  myMemcpyD2H(cv_complex_data, cudaData, (size_t)getCudaRows()*getCudaCols()*sizeof(complexFormat));
   auto fname = (prefix + std::string(label)+".bin");
   fmt::println("written to file {}", fname.c_str());
-  writeComplexImage(fname.c_str(), cv_complex_data, rows, cols);
+  writeComplexImage(fname.c_str(), cv_complex_data, getCudaRows(), getCudaCols());
 }
 void cuPlotter::saveFloat(Real* cudaData, const char* label){
   if(!cv_float_data){
-    cv_float_data = myPinnedMalloc((size_t)rows*cols*sizeof(Real));
+    cv_float_data = myPinnedMalloc(max_pixels*sizeof(Real));
   }
-  myMemcpyD2H(cv_float_data, cudaData, rows*cols*sizeof(Real));
+  myMemcpyD2H(cv_float_data, cudaData, (size_t)getCudaRows()*getCudaCols()*sizeof(Real));
   auto fname = (prefix + std::string(label)+".bin");
   fmt::println("written to file {}", fname.c_str());
-  writeFloatImage(fname.c_str(), cv_float_data, rows, cols);
+  writeFloatImage(fname.c_str(), cv_float_data, getCudaRows(), getCudaCols());
 }
 cuPlotter::~cuPlotter(){
   stopEncThread();

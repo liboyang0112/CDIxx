@@ -19,7 +19,7 @@ void init_cuda_image(int rcolor, Real scale){
     gpuErrchk(cudaFree(0));
     myMalloc(cudaVars, cudaVarLocal, 1);
     cudaVarLocal->threshold = 0.5;
-    cudaVarLocal->beta_HIO = 1;
+    cudaVarLocal->beta_HIO = 0.9;
     cudaVarLocal->scale = scale;
     cudaVarLocal->rcolor = rcolor;
   }else{
