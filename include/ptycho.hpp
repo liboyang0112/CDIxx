@@ -30,7 +30,7 @@ void getWindow(complexFormat* object, WindowParams w, complexFormat *window);
 void windowMultiply(complexFormat* object, WindowParams w, complexFormat* pupil, complexFormat* esw, complexFormat* window);
 // Fused getWindow+multiply+Fresnel phase for the non-shift path (see ptycho.cu).
 void windowMultiplyFresnel(complexFormat* object, WindowParams w, complexFormat* pupil, complexFormat* esw, complexFormat* window, Real phaseFactor);
-void updateWindow(complexFormat* object, WindowParams w, complexFormat *window);
+void updateWindow(complexFormat* object, WindowParams w, complexFormat *window, bool isFrequency = false);
 void addWindow(complexFormat* object, WindowParams w, complexFormat *window);
 void addWindow(Real* object, WindowParams w, Real *window);
 void updateObject(complexFormat* object, complexFormat* probe, complexFormat* U, UpdateParams p);

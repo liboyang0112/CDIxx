@@ -45,10 +45,19 @@ cuFunc(windowMultiplyFresnel,(complexFormat* object, WindowParams w, complexForm
   esw[index] = e;
 })
 
-cuFunc(updateWindow,(complexFormat* object, WindowParams w, complexFormat *window),(object,w,window),{
+cuFunc(updateWindow,(complexFormat* object, WindowParams w, complexFormat *window, bool isFrequency),(object,w,window,isFrequency),{
   cudaIdx();
-  if(x+w.shiftx >= w.objrow || y+w.shifty >= w.objcol || x+w.shiftx < 0 || y+w.shifty < 0) return;
-  object[(x+w.shiftx)*w.objcol+y+w.shifty] = window[index];
+  int ox = x + w.shiftx;
+  int oy = y + w.shifty;
+  if(isFrequency){
+    // Inverse of cropinner: match its wrap-around mapping (FFT ordering, DC at corners)
+    int halfw_row = cuda_row / 2;
+    int halfw_col = cuda_column / 2;
+    ox = x >= halfw_row ? x + w.objrow - cuda_row : x;
+    oy = y >= halfw_col ? y + w.objcol - cuda_column : y;
+  }
+  if(ox >= w.objrow || oy >= w.objcol || ox < 0 || oy < 0) return;
+  object[ox * w.objcol + oy] = window[index];
 })
 
 cuFunc(addWindow,(complexFormat* object, WindowParams w, complexFormat *window),(object,w,window),{

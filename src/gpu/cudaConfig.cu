@@ -400,6 +400,12 @@ void regularize(complexFormat* object, Real sigma){
     });
 }
 
+cuFunc(regularize,(Real* object, Real sigma),(object,sigma),{
+  cuda1Idx();
+  Real x = object[index];
+  object[index] = copysignf(max(fabsf(x) - sigma,0.), x);
+});
+
 cuFunc(applyGaussMult,(complexFormat* input, complexFormat *output, Real sigma, bool isFreq),(input,output, sigma,isFreq),{
     cudaIdx()
     Real xrel, yrel;
@@ -450,6 +456,10 @@ void applyNorm(complexFormat* data, complexFormat factor){
 void applyNorm(complexFormat* data, Real factor){
   E1c(data, data, x*factor);
 }
+cuFunc(scaleColumns,(complexFormat* U, Real* S),(U,S),{
+  cuda1Idx();
+  U[index] *= S[index/cuda_column];
+});
 // Fused: a = a - b*c (one kernel; replaces applyNorm(b,c)+add(a,b,-c) with identical arithmetic order)
 void subNorm(complexFormat* a, complexFormat* b, Real c){
   E2c(a, a, b, make_float2(x.x - y.x*c, x.y - y.y*c));

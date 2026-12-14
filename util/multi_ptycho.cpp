@@ -21,6 +21,7 @@
 #include "broadBand.hpp"
 #include "material.hpp"
 #include "tvFilter.hpp"
+#include "svdContext.hpp"
 
 #define verbose(i,a) if(verbose>=i){a;}
 #define m_verbose(m,i,a) if(m.verbose>=i){a;}
@@ -470,6 +471,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
     void iterate(){
       resetPosition();
       resize_cuda_image(row,column);
+      
       myDMalloc(Real, objMax, nlambda);
       myDMalloc(Real, probeMax, nlambda);
       myCuDMallocClean(complexFormat, probeStep, row*column*nlambda);
@@ -558,6 +560,8 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         bitMap(masksums[il], masksums[il], 0.5);
       }
       // END STEP 1
+      SVDContext svdCtx;
+      svdCtx_init(svdCtx, nlambda, row_O, column_O, lambdas);
       Real tk = 0.5+sqrt(1.25);
       Real tkp1;
       Real tkprobe = 0.5+sqrt(1.25);
@@ -674,7 +678,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           }
         }
         if(iter%20 == 0)
-          fmt::println("residual = {}", residual/nscan);
+          fmt::println("iter = {}, residual = {}", iter, residual/nscan);
         //if(zernikeIter > iter){
         resize_cuda_image(row_O, column_O);
         if(zernikeIter > iter){
@@ -782,6 +786,11 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             }
           }
         }
+        if(svdCtx.initialized){
+          svdCtx_downsample(svdCtx, objectWaves);
+          svdCtx_regularize(svdCtx, 0.01f);
+          svdCtx_upsample(svdCtx, objectWaves);
+        }
         if(mPIE > iter){ //momentum update
                          // STEP 3: remove constant phase per wavelength
           resize_cuda_image(row_O, column_O);
@@ -855,27 +864,55 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         myFree(h_norm);
         myCuFree(Fn);
         myCuFree(objCache);
-        Real crop_ratio = 1;
-        int rowc = row_O*crop_ratio;
-        int colc = column_O*crop_ratio;
-        resize_cuda_image(rowc, colc);
-        plt.init(rowc, colc, outputDir);
-        loop(il, nlambda){
-          myCuDMalloc(complexFormat, cropped, rowc*colc);
-          myCuDMalloc(Real, angle, rowc*colc);
-          //for (int i = 0; i < nscan ; i++) {
-          //  drawCircle(objectWaves[il], scanposx[i] / lambdas[il]+row/2, scanposy[i]/ lambdas[il]+column/2, (pupilSize/ lambdas[il])/2-1, 3, 0);
-          //}
-          crop(objectWaves[il], cropped, row_O, column_O);
-          //getArg(angle, cropped);
-          applyNorm(angle, 1./(2*M_PI));
-          complexFormat sum = findSum(cropped);
-          sum /= hypot(crealf(sum), cimagf(sum));
-          multiplyConj(cropped, cropped, sum);
-          plt.plotData(cropped, HSV, 0, sqrt(nlambda), ("ptycho_afterIterwave" + to_string(il)).c_str(), 0, 0, 1, ("ptycho_afterIterwave" + to_string(il)).c_str());
-          myCuFree(cropped);
-          myCuFree(angle);
+
+        // Final SVD reconstruction with plots
+        if(svdCtx.initialized){
+          resize_cuda_image(row_O, column_O);
+          for(int il = 0; il < nlambda; il++){
+            complexFormat sum = findSum(objectWaves[il], row_O * column_O);
+            sum /= hypot(crealf(sum), cimagf(sum));
+            multiplyConj(objectWaves[il], objectWaves[il], sum);
+            string label = "ptycho_afterIterwave" + to_string(il);
+            plt.plotData(objectWaves[il], HSV, 0, sqrt(nlambda), label.c_str(), 0, 0, 1, label.c_str());
+          }
+          
+          svdCtx_downsample(svdCtx, objectWaves);
+          
+          fmt::println("Complex SVD: M={}, N={} (images as columns)", svdCtx.npix, nlambda);
+          
+          resize_cuda_image(svdCtx.alignC_row, svdCtx.alignC_col);
+          for(int il = 0; il < nlambda; il++){
+            string label = "aligned_obj_lam" + to_string(il);
+            plt.plotData(svdCtx.svdA + il*svdCtx.npix, HSV, 0, sqrt(nlambda), label.c_str(), 0, isFlip, 0, label.c_str());
+          }
+          
+          svdCtx_regularize(svdCtx, 0.01f);
+          
+          resize_cuda_image(svdCtx.alignC_row, svdCtx.alignC_col);
+          Real* h_S_tmp = new Real[nlambda];
+          myMemcpyD2H(h_S_tmp, svdCtx.d_S, nlambda*sizeof(Real));
+          Real decay_eigvec = sqrt((double)svdCtx.npix) / h_S_tmp[0];
+          delete[] h_S_tmp;
+          for(int ic = 0; ic < nlambda; ic++){
+            string label = "svd_eigvec" + to_string(ic);
+            plt.plotData(svdCtx.d_U + (size_t)ic * svdCtx.npix, HSV, 0, decay_eigvec, label.c_str(), 0, isFlip, 0, label.c_str());
+          }
+          
+          resize_cuda_image(svdCtx.alignC_row, svdCtx.alignC_col);
+          for(int j = 0; j < nlambda; j++){
+            string label = "svd_shrink_lam" + to_string(j);
+            plt.plotData(svdCtx.svdA + (size_t)j * svdCtx.npix, HSV, 0, sqrt(nlambda), label.c_str(), 0, isFlip, 0, label.c_str());
+          }
+          
+          svdCtx_upsample(svdCtx, objectWaves);
+          
+          for(int j = 0; j < nlambda; j++){
+            string label = "svd_reg_padded_lam" + to_string(j);
+            plt.plotData(objectWaves[j], HSV, 0, sqrt(nlambda), label.c_str(), 0, isFlip, 0, label.c_str());
+          }
         }
+        
+        svdCtx_destroy(svdCtx);
       }
     void readPattern(){
       Real* first_pat = readImage((outputDir + string(common.Pattern) + "0.bin").c_str(), row, column);

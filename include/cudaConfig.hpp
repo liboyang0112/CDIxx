@@ -90,6 +90,8 @@ void multiplyPropagatePhase(complexFormat* amp, Real a, Real b); // a=z/lambda, 
 void applyConvolution(size_t sz, Real *input, Real *output, Real* kernel, int kernelwidth, int kernelheight);
 void applyGaussMult(complexFormat* input, complexFormat* output, Real sigma, bool isFreq);
 void regularize(complexFormat* object, Real sigma);
+void regularize(Real* object, Real sigma);
+void scaleColumns(complexFormat* U, Real* S);
 void applyGaussMult(Real* input, Real* output, Real sigma, bool isFreq, Real x0, Real y0);
 void multiplyShift(complexFormat* wave, Real shiftx, Real shifty);
 void getMod(Real* mod, complexFormat* amp);
