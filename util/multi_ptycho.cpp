@@ -575,7 +575,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           getMod2(maxCache, pupilpatternWaves[il]);
           findMax(maxCache, row*column ,d_norm);
           if(iter >= update_probe_iter) {
-            if(0){ // masksum-based objMax
+            if(1){ // masksum-based objMax
               resize_cuda_image(row_O,column_O);
               getMod2(maxCache, objectWaves[il]);
               multiply(maxCache, maxCache, masksums[il]);
@@ -681,7 +681,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           fmt::println("iter = {}, residual = {}", iter, residual/nscan);
         //if(zernikeIter > iter){
         resize_cuda_image(row_O, column_O);
-        if(zernikeIter > iter){
+        //if(zernikeIter > iter){
           loop(il,nlambda){
             FISTA_step(objectWaves[il], objectWaves[il], 1e-3, NULL, row_O*column_O*sizeof(complexFormat));
             //L2_step(objectWaves[il], objectWaves[il], 1e-3, NULL, row_O*column_O*sizeof(complexFormat));
@@ -689,7 +689,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             //sum /= cabsf(sum);
             //multiplyConj(objectWaves[il], objectWaves[il], sum);
           }
-        }
+        //}
         
         //}
         if(iter >= update_probe_iter) {
@@ -788,7 +788,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         }
         if(svdCtx.initialized){
           svdCtx_downsample(svdCtx, objectWaves);
-          svdCtx_regularize(svdCtx, 0.01f);
+          svdCtx_regularize(svdCtx, 5e-4);
           svdCtx_upsample(svdCtx, objectWaves);
         }
         if(mPIE > iter){ //momentum update
@@ -816,10 +816,10 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           complexFormat* tmp = objectWave; objectWave = objectWave_prev; objectWave_prev = tmp;
           complexFormat** tmp1 = objectWaves; objectWaves = objectWave_prevs; objectWave_prevs = tmp1;
           resize_cuda_image(row*column*nlambda, 1);
-          if(momentum_probe && dozernike){
+          if(momentum_probe){
             tkp1probe = 0.5+sqrt(0.25+tkprobe*tkprobe);
             add(probe_prev, pupilpatternWave, probe_prev, -1);
-            add(probe_prev, pupilpatternWave, probe_prev, 0.5*(tkprobe-1)/tkp1probe);
+            add(probe_prev, pupilpatternWave, probe_prev, 0.9*(tkprobe-1)/tkp1probe);
             tmp = pupilpatternWave; pupilpatternWave = probe_prev; probe_prev = tmp;
             tmp1 = pupilpatternWaves; pupilpatternWaves = probe_prevs; probe_prevs = tmp1;
             tkprobe = tkp1probe;
