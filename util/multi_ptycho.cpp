@@ -767,7 +767,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
                 zernike_compute(zernike[il], zernikeCrop, Real(widths[il]-1)/2, Real(widths[il]-1)/2, Real(widths[il])/2, 5e-6, zernike_coeff + il*nmodes);
               }
               resize_cuda_image(nlambda, nmodes);
-              FISTA_1D_step(zernike_coeff, zernike_coeff, 1e-4, nmodes*nlambda*sizeof(complexFormat));
+              FISTA_1D_step_norm(zernike_coeff, 5e-4, nmodes, nlambda);
             }
             loop(il, nlambda){
               if(dozernike){

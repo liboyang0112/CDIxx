@@ -626,6 +626,10 @@ void forcePositive(Real* a){
   E1r(a, a, max(x, 0.0f));
 }
 
+void floorVal(Real* a, Real eps){
+  E1r(a, a, max(x, eps));
+}
+
 template<typename T1, typename T2>
 __forceinline__ __device__ auto sub(T1 a, T2 b) { return a - b; }
 __forceinline__ __device__ float2 sub(float2 a, float2 b) {
@@ -1549,11 +1553,25 @@ cuFunc(diffMax1D, (complexFormat* p), (p), {
         p[index].y /= mod;
     }
     })
+cuFunc(diffMax1D, (Real* p), (p), {
+    cuda1Idx()
+    Real mod = fabs(p[index]);
+    if(mod > 1) {
+        p[index] /= mod;
+    }
+    })
 cuFunc(calcLpq1D, (complexFormat* out, complexFormat* p), (out, p), {
     cuda1Idx()
     int x = index/cuda_column;
     cuComplex tmp = p[index];
     if(x >= 1) tmp = sub(tmp, p[index-cuda_column]);
+    out[index] = tmp;
+    })
+cuFunc(calcLpq1D, (Real* out, Real* p), (out, p), {
+    cuda1Idx()
+    int x = index/cuda_column;
+    Real tmp = p[index];
+    if(x >= 1) tmp -= p[index-cuda_column];
     out[index] = tmp;
     })
 //-------FISTA.cc-------end

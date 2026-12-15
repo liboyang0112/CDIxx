@@ -55,6 +55,7 @@ void createPlan1d(void** handle, int n);
 void destroyPlan(void* handle);
 void forcePositive(complexFormat* a);
 void forcePositive(Real* a);
+void floorVal(Real* a, Real eps);
 void logorithm(Real* in, Real* out, Real k = 1, Real b = 0);
 void power(Real* in, Real* out, Real p, Real k = 1);
 void add(Real* a, Real* b, Real c = 1);
