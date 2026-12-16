@@ -41,18 +41,6 @@ void svdCtx_init(SVDContext& ctx, int nlambda_, int row_O_, int column_O_,
     ctx.alignImgArr[il] = (complexFormat*)memMngr.borrowCache((size_t)Sr * Sc * sizeof(complexFormat));
   }
   
-  // FFT plans
-  ctx.plansF = new void*[nlambda_]();
-  for(int il = 0; il < nlambda_; il++){
-    Real lambda_ratio = lambdas_[0] / lambdas_[il];
-    int S_row = (int)(row_O_ * lambda_ratio + 0.5);
-    int S_col = (int)(column_O_ * lambda_ratio + 0.5);
-    if(S_row != ctx.alignC_row || S_col != ctx.alignC_col){
-      createPlan(&ctx.plansF[il], S_row, S_col);
-    }
-  }
-  createPlan(&ctx.planI_common, ctx.alignC_row, ctx.alignC_col);
-  
   // Initialize SVD
   ctx.svd_handle = svdc_init(ctx.npix, nlambda_);
   if(ctx.svd_handle < 0){
@@ -71,18 +59,12 @@ void svdCtx_downsample(SVDContext& ctx, complexFormat** objectWaves) {
     int S_row = (int)(ctx.row_O * lambda_ratio + 0.5);
     int S_col = (int)(ctx.column_O * lambda_ratio + 0.5);
     resize_cuda_image(S_row, S_col);
-    Real norm1 = 1.0 / sqrt(S_row * S_col);
-    Real norm2 = 1.0 / sqrt(ctx.alignC_row*ctx.alignC_col);
     if(il == ctx.nlambda-1){
       crop(objectWaves[il], ctx.svdA + il*ctx.npix, ctx.row_O, ctx.column_O);
     } else {
       complexFormat* img_j = ctx.alignImgArr[il];
       crop(objectWaves[il], img_j, ctx.row_O, ctx.column_O);
-      myFFTM(ctx.plansF[il], img_j, img_j);
-      applyNorm(img_j, norm1);
-      resize_cuda_image(ctx.alignC_row, ctx.alignC_col);
-      cropinner(img_j, ctx.svdA + il*ctx.npix, S_row, S_col, norm2);
-      myIFFTM(ctx.planI_common, ctx.svdA + il*ctx.npix, ctx.svdA + il*ctx.npix);
+      downsample(img_j, ctx.svdA + il*ctx.npix, ctx.alignC_row, ctx.alignC_col);
     }
   }
 }
@@ -140,8 +122,6 @@ void svdCtx_upsample(SVDContext& ctx, complexFormat** objectWaves) {
     Real lr = ctx.lambdas[0] / ctx.lambdas[j];
     int Sr = (int)(ctx.row_O * lr + 0.5);
     int Sc = (int)(ctx.column_O * lr + 0.5);
-    Real norm1 = 1.0 / sqrt(Sr * Sc);
-    Real norm2 = 1.0 / sqrt(ctx.alignC_row * ctx.alignC_col);
     
     if(j == nlambda - 1){
       resize_cuda_image(ctx.alignC_row, ctx.alignC_col);
@@ -153,25 +133,11 @@ void svdCtx_upsample(SVDContext& ctx, complexFormat** objectWaves) {
     } else {
       complexFormat* img_j = ctx.alignImgArr[j];
       
-      // Undo step 4: FFT(svdA[j]) at alignC
+      // Undo downsample: merge regularized tile means (svdA) with side info (img_j) back to Sr×Sc
       resize_cuda_image(ctx.alignC_row, ctx.alignC_col);
-      myFFTM(ctx.planI_common, ctx.svdA + (size_t)j * npix, ctx.svdA + (size_t)j * npix);
-      applyNorm(ctx.svdA + (size_t)j * npix, norm2);
+      upsample(ctx.svdA + (size_t)j * npix, img_j, Sr, Sc);
       
-      // Undo step 3: expand alignC→Sr via updateWindow(isFrequency)
-      resize_cuda_image(ctx.alignC_row, ctx.alignC_col);
-      wp.shiftx = 0;
-      wp.shifty = 0;
-      wp.objrow = Sr;
-      wp.objcol = Sc;
-      updateWindow(img_j, wp, ctx.svdA + (size_t)j * npix, true);
-      
-      // Undo step 2: IFFT(img_j) at Sr×Sc (compensate backward FFT+IFFT Sr*Sc)
-      resize_cuda_image(Sr, Sc);
-      myIFFTM(ctx.plansF[j], img_j, img_j);
-      applyNorm(img_j, norm1);
-      
-      // Undo step 1: updateWindow(objectWaves ← img_j) Sr→row_O
+      // updateWindow(objectWaves ← img_j) Sr→row_O, centered
       wp.shiftx = (ctx.row_O - Sr) / 2;
       wp.shifty = (ctx.column_O - Sc) / 2;
       wp.objrow = ctx.row_O;
@@ -186,11 +152,6 @@ void svdCtx_upsample(SVDContext& ctx, complexFormat** objectWaves) {
 void svdCtx_destroy(SVDContext& ctx) {
   if(ctx.svd_handle >= 0) svdc_destroy(ctx.svd_handle);
   myCuFree(ctx.svdA);
-  if(ctx.plansF){
-    for(int il = 0; il < ctx.nlambda; il++) if(ctx.plansF[il]) destroyPlan(ctx.plansF[il]);
-    delete[] ctx.plansF;
-  }
-  if(ctx.planI_common) destroyPlan(ctx.planI_common);
   if(ctx.alignImgArr){
     for(int il = 0; il < ctx.nlambda; il++) if(ctx.alignImgArr[il]) myCuFree(ctx.alignImgArr[il]);
     delete[] ctx.alignImgArr;

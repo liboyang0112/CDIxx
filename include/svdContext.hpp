@@ -7,11 +7,9 @@ struct SVDContext {
   int alignC_row, alignC_col, npix;
   const double* lambdas;
   
-  // Aligned-grid buffers and plans
+  // Aligned-grid buffers
   complexFormat *svdA;
   complexFormat **alignImgArr;
-  void **plansF;
-  void *planI_common;
   
   // SVD handle and derived device pointers
   int svd_handle;

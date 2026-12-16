@@ -1,5 +1,6 @@
-#define n_PML 1
+#define n_PML 40
 #define k_PML 0.0035
+#define ABC_X_MUR2 0  // 2nd-order Mur ABC on x faces: stable alone but UNSTABLE combined with the sponge (it damps the ABC's read columns); 0 = homebrew absorber
 //#define secondOrder
 //#ifdef secondOrder
 #define fact1 1./24
@@ -19,4 +20,6 @@ void applyPMLy1 (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez, Rea
 void applyPMLy0 (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez, Real* HxBdy0, Real* HzBdy0, int ny);
 void applyPMLz1 (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez, Real* ExBdz1, Real* EyBdz1, int nz);
 void applyPMLz0(Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez, Real* HxBdz0, Real* HyBdz0);
+void applyMurx0(Real* Ey, Real* Ez, Real* EyH1, Real* EyH2, Real* EzH1, Real* EzH2, int nx);
+void applyMurx1(Real* Ey, Real* Ez, Real* EyH1, Real* EyH2, Real* EzH1, Real* EzH2, int nx);
 void applySource(Real* Ez, size_t idx, Real val);

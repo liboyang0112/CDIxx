@@ -1351,6 +1351,57 @@ cuFunc(padinner,(complexFormat* src, complexFormat* dest, int row, int col, Real
     dest[index].y = src[targetidx].y*norm;
     })
 
+// Arbitrary-ratio area-decimation split: tile (i,j) = rows [i*H/h,(i+1)*H/h) x cols [j*W/w,(j+1)*W/w); output = h x w tile-mean image, input repacked in place as side info (per-tile deviations from mean, top-left pixel of each tile implicit); h<=H, w<=W; no extra buffers.
+__global__ void downsampleWrap(int cuda_row, int cuda_column, int H, int W, complexFormat* input, complexFormat* output){
+    cudaIdx()
+    int R0 = (int)((long long)x*H/cuda_row), R1 = (int)((long long)(x+1)*H/cuda_row);
+    int C0 = (int)((long long)y*W/cuda_column), C1 = (int)((long long)(y+1)*W/cuda_column);
+    int k = (R1-R0)*(C1-C0);
+    cuComplex s = make_float2(0,0);
+    for(int r = R0; r < R1; r++)
+      for(int c = C0; c < C1; c++)
+        s = s + input[r*W+c];
+    cuComplex LL = s/k;
+    output[x*cuda_column+y] = LL;
+    for(int r = R0; r < R1; r++)
+      for(int c = C0; c < C1; c++){
+        if(r == R0 && c == C0) continue;
+        input[r*W+c] = input[r*W+c] - LL;
+      }
+}
+void downsample(complexFormat* input, complexFormat* output, int h, int w){
+    int H = getCudaRows(), W = getCudaCols();
+    if(h < 1 || w < 1 || h > H || w > W){ fmt::println(stderr, "downsample: need 1 <= {}x{} <= {}x{}", h, w, H, W); return; }
+    resize_cuda_image(h, w);
+    downsampleWrap<<<numBlocks, threadsPerBlock>>>(h, w, H, W, input, output);
+    gpuerr();
+}
+
+// Inverse of arbitrary downsample: input = h x w tile-mean image (current geometry), output = full-size side-info buffer; recovered image overwrites output in place; implicit pixel = k*LL - sum of tile's stored deviations; geometry restored to frow x fcol; no extra buffers.
+__global__ void upsampleWrap(int cuda_row, int cuda_column, int H, int W, complexFormat* input, complexFormat* output){
+    cudaIdx()
+    int R0 = (int)((long long)x*H/cuda_row), R1 = (int)((long long)(x+1)*H/cuda_row);
+    int C0 = (int)((long long)y*W/cuda_column), C1 = (int)((long long)(y+1)*W/cuda_column);
+    int k = (R1-R0)*(C1-C0);
+    cuComplex LL = input[x*cuda_column+y];
+    cuComplex s = make_float2(0,0);
+    for(int r = R0; r < R1; r++)
+      for(int c = C0; c < C1; c++){
+        if(r == R0 && c == C0) continue;
+        cuComplex xq = LL + output[r*W+c];
+        output[r*W+c] = xq;
+        s = s + xq;
+      }
+    output[R0*W+C0] = LL*k - s;
+}
+void upsample(complexFormat* input, complexFormat* output, int frow, int fcol){
+    int h = getCudaRows(), w = getCudaCols();
+    if(frow < h || fcol < w){ fmt::println(stderr, "upsample: full {}x{} must be >= LL geometry {}x{}", frow, fcol, h, w); return; }
+    upsampleWrap<<<numBlocks, threadsPerBlock>>>(h, w, frow, fcol, input, output);
+    resize_cuda_image(frow, fcol);
+    gpuerr();
+}
+
 cuFunc(paste, (Real* out, Real* in, int colout, int posx, int posy, bool replace, Real norm),(out, in, colout, posx, posy, replace, norm),{
     cudaIdx();
     int tidx = (x+posx)*colout + y + posy;

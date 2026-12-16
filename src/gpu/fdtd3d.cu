@@ -80,6 +80,7 @@ cuFunc3D(updateE,(Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez), (
 })
 cuFunc3D(applyPMLx0_d, (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez), (Hx, Hy, Hz, Ex, Ey, Ez), {
   cuda3Idx();
+  if(x >= n_PML) return;  // only the n_PML cells next to the x=0 boundary
   index = x + 1 + cuda_row*y + cuda_row*cuda_column*z;
   Real sf = b_PML+x*k_PML;
   Ez[index] *= sf;
@@ -91,6 +92,7 @@ cuFunc3D(applyPMLx0_d, (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* 
 })
 cuFunc3D(applyPMLx1_d, (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez, int nx), (Hx, Hy, Hz, Ex, Ey, Ez, nx), {
   cuda3Idx();
+  if(x >= n_PML) return;  // only the n_PML cells next to the x=nx-1 boundary
   index = nx-x-2 + nx*y + cuda_row*cuda_column*z;
   Real sf = b_PML+x*k_PML;
   Ez[index] *= sf;
@@ -103,8 +105,7 @@ cuFunc3D(applyPMLx1_d, (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* 
 cuFunc(applyPMLx1, (Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez, Real* EyBdx1, Real* EzBdx1, int nx),(Hx, Hy, Hz, Ex, Ey, Ez, EyBdx1, EzBdx1, nx),
 {
   cudaIdx()
-  if(y < cuda_column*2/3) return;
-  index = x*nx*cuda_row + y*nx + nx - 50;  //large stride, unavoidable
+  index = x*nx*cuda_row + y*nx + nx - 1;  //large stride, unavoidable
   Real mH = getmH(nx-1,y,x);
   Real mE = getmE(nx-1,y,x);
   Real rat = sqrt(mH/mE);
@@ -255,6 +256,57 @@ cuFunc(applyPMLz0,(Real* Hx, Real* Hy, Real* Hz, Real* Ex, Real* Ey, Real* Ez, R
     index+=step;
     sf+=k_PML;
   }
+})
+// second-order Mur ABC (Schneider ufdtd 6.32/Program 6.4), x faces, tangential Ey+Ez.
+// S' = sqrt(mE*mH) = numerical Courant number of the collocated scheme.
+// History: per level, 3 interior columns (m=0 boundary, 1, 2) of the face plane.
+cuFunc(applyMurx1, (Real* Ey, Real* Ez, Real* EyH1, Real* EyH2, Real* EzH1, Real* EzH2, int nx), (Ey, Ez, EyH1, EyH2, EzH1, EzH2, nx), {
+  cudaIdx()
+  int P = cuda_row*cuda_column;
+  int hidx = y + x*cuda_row;
+  int base = x*nx*cuda_row + y*nx;
+  Real Sp = sqrt(getmE(x,y,0)*getmH(x,y,0)), inv = 1/Sp, t2 = inv + 2 + Sp;
+  Real c0 = -(inv - 2 + Sp)/t2, c1 = -2*(Sp - inv)/t2, c2 = 4*(Sp + inv)/t2;
+  Real f1 = Ey[base + nx-2], f2 = Ey[base + nx-3];
+  Real a10 = EyH1[hidx], a11 = EyH1[P + hidx], a12 = EyH1[2*P + hidx];
+  Real a20 = EyH2[hidx], a21 = EyH2[P + hidx], a22 = EyH2[2*P + hidx];
+  Real nE = c0*(f2 + a20) + c1*(a10 + a12 - f1 - a21) + c2*a11 - a22;
+  Ey[base + nx-1] = nE;
+  EyH2[hidx] = a10; EyH1[hidx] = nE;
+  EyH2[P + hidx] = a11; EyH1[P + hidx] = f1;
+  EyH2[2*P + hidx] = a12; EyH1[2*P + hidx] = f2;
+  f1 = Ez[base + nx-2]; f2 = Ez[base + nx-3];
+  a10 = EzH1[hidx]; a11 = EzH1[P + hidx]; a12 = EzH1[2*P + hidx];
+  a20 = EzH2[hidx]; a21 = EzH2[P + hidx]; a22 = EzH2[2*P + hidx];
+  nE = c0*(f2 + a20) + c1*(a10 + a12 - f1 - a21) + c2*a11 - a22;
+  Ez[base + nx-1] = nE;
+  EzH2[hidx] = a10; EzH1[hidx] = nE;
+  EzH2[P + hidx] = a11; EzH1[P + hidx] = f1;
+  EzH2[2*P + hidx] = a12; EzH1[2*P + hidx] = f2;
+})
+cuFunc(applyMurx0, (Real* Ey, Real* Ez, Real* EyH1, Real* EyH2, Real* EzH1, Real* EzH2, int nx), (Ey, Ez, EyH1, EyH2, EzH1, EzH2, nx), {
+  cudaIdx()
+  int P = cuda_row*cuda_column;
+  int hidx = y + x*cuda_row;
+  int base = x*nx*cuda_row + y*nx;
+  Real Sp = sqrt(getmE(x,y,0)*getmH(x,y,0)), inv = 1/Sp, t2 = inv + 2 + Sp;
+  Real c0 = -(inv - 2 + Sp)/t2, c1 = -2*(Sp - inv)/t2, c2 = 4*(Sp + inv)/t2;
+  Real f1 = Ey[base + 1], f2 = Ey[base + 2];
+  Real a10 = EyH1[hidx], a11 = EyH1[P + hidx], a12 = EyH1[2*P + hidx];
+  Real a20 = EyH2[hidx], a21 = EyH2[P + hidx], a22 = EyH2[2*P + hidx];
+  Real nE = c0*(f2 + a20) + c1*(a10 + a12 - f1 - a21) + c2*a11 - a22;
+  Ey[base] = nE;
+  EyH2[hidx] = a10; EyH1[hidx] = nE;
+  EyH2[P + hidx] = a11; EyH1[P + hidx] = f1;
+  EyH2[2*P + hidx] = a12; EyH1[2*P + hidx] = f2;
+  f1 = Ez[base + 1]; f2 = Ez[base + 2];
+  a10 = EzH1[hidx]; a11 = EzH1[P + hidx]; a12 = EzH1[2*P + hidx];
+  a20 = EzH2[hidx]; a21 = EzH2[P + hidx]; a22 = EzH2[2*P + hidx];
+  nE = c0*(f2 + a20) + c1*(a10 + a12 - f1 - a21) + c2*a11 - a22;
+  Ez[base] = nE;
+  EzH2[hidx] = a10; EzH1[hidx] = nE;
+  EzH2[P + hidx] = a11; EzH1[P + hidx] = f1;
+  EzH2[2*P + hidx] = a12; EzH1[2*P + hidx] = f2;
 })
 __global__ void applyPeriodicx_H(Real* Hx, Real* Hy, Real* Hz, int nx, int ny, int nz){
   int y = blockIdx.x * blockDim.x + threadIdx.x;

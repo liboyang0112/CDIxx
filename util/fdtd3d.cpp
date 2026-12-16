@@ -48,6 +48,15 @@ int main(){
   myCuDMallocClean(Real, HxBdy0, nz*nx);
   myCuDMallocClean(Real, HxBdz0, nx*ny);
   myCuDMallocClean(Real, HyBdz0, nx*ny);
+  // second-order Mur ABC history (x faces): 3 columns x 2 time levels
+  myCuDMallocClean(Real, EyH1x0, 3*ny*nz);
+  myCuDMallocClean(Real, EyH2x0, 3*ny*nz);
+  myCuDMallocClean(Real, EzH1x0, 3*ny*nz);
+  myCuDMallocClean(Real, EzH2x0, 3*ny*nz);
+  myCuDMallocClean(Real, EyH1x1, 3*ny*nz);
+  myCuDMallocClean(Real, EyH2x1, 3*ny*nz);
+  myCuDMallocClean(Real, EzH1x1, 3*ny*nz);
+  myCuDMallocClean(Real, EzH2x1, 3*ny*nz);
   //select slice for visualization
   myCuDMalloc(Real, slice, nx*ny);
 
@@ -72,9 +81,13 @@ int main(){
     //applySourceV<<<nblkx,nthd2d>>>(Ez, nx, ny, nz, 100, 5*sin(M_PI/30*i));
 
     resize_cuda_image(ny,nz);
+#if ABC_X_MUR2
+    // second-order Mur ABC replaces applyPMLx1; runs after updateE (needs interior E at new time)
+#else
     applyPMLx1(Hx, Hy, Hz, Ex, Ey, Ez, EyBdx1, EzBdx1, nx);
+#endif
     //applyPMLx1post(Hx, Hy, Hz, Ex, Ey, Ez, ExBdx1, EyBdx1, EzBdx1, nx);
-    resize_cuda_image(n_PML,ny,nz);
+    resize_cuda_image(nx,ny,nz);
     applyPMLx1_d(Hx, Hy, Hz, Ex, Ey, Ez, nx);  //do separately to speed up
     resize_cuda_image(nx,nz);
     applyPMLy1(Hx, Hy, Hz, Ex, Ey, Ez, ExBdy1, EzBdy1, ny);
@@ -94,8 +107,12 @@ int main(){
     //applyPeriodicz_H<<<nblkx, nthd2d>>>(Hx, Hy, Hz, nx, ny, nz);
 
     resize_cuda_image(ny, nz);
+#if ABC_X_MUR2
+    // second-order Mur ABC replaces applyPMLx0; runs after updateE
+#else
     applyPMLx0(Hx, Hy, Hz, Ex, Ey, Ez, HyBdx0, HzBdx0, nx);
-    resize_cuda_image(nx, ny, n_PML);
+#endif
+    resize_cuda_image(nx,ny,nz);
     applyPMLx0_d(Hx, Hy, Hz, Ex, Ey, Ez);
     applyPMLy0(Hx, Hy, Hz, Ex, Ey, Ez, HxBdy0, HzBdy0, ny);
     resize_cuda_image(nx,ny);
@@ -104,6 +121,12 @@ int main(){
     resize_cuda_image(nx,ny,nz);
     updateE(Hx, Hy, Hz, Ex, Ey, Ez);  //------------UPDATE E-----------
     resize_cuda_image(nx,ny);
+#if ABC_X_MUR2
+    resize_cuda_image(ny, nz);
+    applyMurx0(Ey, Ez, EyH1x0, EyH2x0, EzH1x0, EzH2x0, nx);
+    applyMurx1(Ey, Ez, EyH1x1, EyH2x1, EzH1x1, EzH2x1, nx);
+    resize_cuda_image(nx,ny);
+#endif
     if(saveField) {
       getXYSlice(slice, Ez, nx, ny, nz/2);
       //getXZSlice(slice, Ey , nx, ny, nz, 100);

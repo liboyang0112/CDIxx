@@ -128,6 +128,10 @@ void cuPlotter::plotData(complexFormat* cudaData, mode m, bool isFrequency, Real
 // compute into cuCache_data: pixeltype (gray) or col_rgb (color)
 void cuPlotter::plotImpl(const void* cudaData, bool isComplex, mode m, bool isFrequency, Real decay, const char* label, bool islog, bool isFlip, bool isColor, const char* caption){
   growTo((size_t)getCudaRows()*getCudaCols());   // self-size buffer from the live image dims
+  // lock: encoder thread may still be reading cuCache_data from the previous frame
+  pthread_mutex_lock(&enc_mutex);
+  while (enc_state == 1) pthread_cond_wait(&done_cond, &enc_mutex);
+  pthread_mutex_unlock(&enc_mutex);
   if(m == HSV || m == PUREHSV){
     // color wavefront: hue = phase, saturation = |amp| (PUREHSV forces |amp| := 1)
     process_rgb((complexFormat*)cudaData, (col_rgb*)cuCache_data, isFrequency, decay, islog, isFlip, (m == PUREHSV));
