@@ -109,6 +109,15 @@ void svdCtx_regularize(SVDContext& ctx, Real thresh_factor) {
   int gemm_status = svdc_reconstruct(ctx.svd_handle, ctx.d_U, ctx.d_VT, ctx.svdA, npix, nlambda, nlambda);
   if(gemm_status != 0) fmt::println("GEMM reconstruction failed");
   
+  // Shrink side info (sub-tile deviations) with the same threshold
+  for(int il = 0; il < nlambda; il++){
+    if(il == nlambda-1) continue;  // longest lambda has no side-info buffer
+    int S_row = (int)(ctx.row_O * ctx.lambdas[0] / ctx.lambdas[il] + 0.5);
+    int S_col = (int)(ctx.column_O * ctx.lambdas[0] / ctx.lambdas[il] + 0.5);
+    resize_cuda_image(S_row, S_col);
+    regularize(ctx.alignImgArr[il], thresh);
+  }
+  
   delete[] h_S;
 }
 
