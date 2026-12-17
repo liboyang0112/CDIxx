@@ -170,9 +170,40 @@ static int setupVulkan(struct PreviewContext* p) {
   // --- Device ---
   uint32_t devN;
   vkEnumeratePhysicalDevices(p->instance, &devN, NULL);
+  if (devN == 0) { fprintf(stderr, "[Preview] no Vulkan physical device\n"); return -1; }
   VkPhysicalDevice* devs = malloc(devN * sizeof(VkPhysicalDevice));
   vkEnumeratePhysicalDevices(p->instance, &devN, devs);
-  p->physDevice = devs[0];
+  // Vulkan ignores CUDA_VISIBLE_DEVICES and enumerates every physical GPU in PCI
+  // order; CUDA honors it. This app never calls cudaSetDevice, so the active CUDA
+  // device is the FIRST entry of CUDA_VISIBLE_DEVICES. On NVIDIA both stacks
+  // enumerate in PCI order, so that entry's integer is the matching Vulkan index.
+  // Without this the shared buffer lands on GPU 0 while CUDA computes on GPU N and
+  // cudaExternalMemoryGetMappedBuffer fails with "invalid device ordinal".
+  uint32_t pick = 0;
+  const char* cvd = getenv("CUDA_VISIBLE_DEVICES");
+  if (cvd && *cvd) {
+    char tok[64];
+    strncpy(tok, cvd, sizeof(tok) - 1);
+    tok[sizeof(tok) - 1] = '\0';
+    char* comma = strchr(tok, ',');
+    if (comma) *comma = '\0';
+    int isIdx = tok[0] != '\0';
+    for (char* t = tok; *t; t++)
+      if (*t < '0' || *t > '9') { isIdx = 0; break; }
+    if (isIdx) {
+      long idx = strtol(tok, NULL, 10);
+      if (idx >= 0 && (uint32_t)idx < devN) pick = (uint32_t)idx;
+      else fprintf(stderr, "[Preview] CUDA_VISIBLE_DEVICES=%s out of range (%u GPUs); using device 0\n", tok, devN);
+    } else {
+      fprintf(stderr, "[Preview] CUDA_VISIBLE_DEVICES=%s is not a plain index; cannot map to a Vulkan GPU, using device 0\n", tok);
+    }
+  }
+  p->physDevice = devs[pick];
+  {
+    VkPhysicalDeviceProperties pp;
+    vkGetPhysicalDeviceProperties(p->physDevice, &pp);
+    fprintf(stderr, "[Preview] Vulkan device %u/%u: %s\n", pick, devN - 1, pp.deviceName);
+  }
   free(devs);
 
   uint32_t qN;
