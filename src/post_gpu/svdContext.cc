@@ -31,15 +31,9 @@ void svdCtx_init(SVDContext& ctx, int nlambda_, int row_O_, int column_O_,
   
   // Allocate SVD input matrix
   ctx.svdA = (complexFormat*)memMngr.borrowCache((size_t)nlambda_ * ctx.npix * sizeof(complexFormat));
+  ctx.d_thresh = (Real*)memMngr.borrowCache(sizeof(Real));
   
-  // Per-wavelength freq buffers
-  ctx.alignImgArr = new complexFormat*[nlambda_]();
-  for(int il = 0; il < nlambda_ - 1; il++){
-    Real lr = lambdas_[0] / lambdas_[il];
-    int Sr = (int)(row_O_ * lr + 0.5);
-    int Sc = (int)(column_O_ * lr + 0.5);
-    ctx.alignImgArr[il] = (complexFormat*)memMngr.borrowCache((size_t)Sr * Sc * sizeof(complexFormat));
-  }
+  // Side info (per-tile deviations) is kept in-place in objectWaves; no separate buffer.
   
   // Initialize SVD
   ctx.svd_handle = svdc_init(ctx.npix, nlambda_);
@@ -60,16 +54,14 @@ void svdCtx_downsample(SVDContext& ctx, complexFormat** objectWaves) {
     int S_col = (int)(ctx.column_O * lambda_ratio + 0.5);
     resize_cuda_image(S_row, S_col);
     if(il == ctx.nlambda-1){
-      crop(objectWaves[il], ctx.svdA + il*ctx.npix, ctx.row_O, ctx.column_O);
+      myMemcpyD2D(ctx.svdA + il*ctx.npix, objectWaves[il], (size_t)ctx.npix*sizeof(complexFormat));
     } else {
-      complexFormat* img_j = ctx.alignImgArr[il];
-      crop(objectWaves[il], img_j, ctx.row_O, ctx.column_O);
-      downsample(img_j, ctx.svdA + il*ctx.npix, ctx.alignC_row, ctx.alignC_col);
+      downsample_split(objectWaves[il], ctx.svdA + il*ctx.npix, objectWaves[il], ctx.alignC_row, ctx.alignC_col);
     }
   }
 }
 
-void svdCtx_regularize(SVDContext& ctx, Real thresh_factor) {
+void svdCtx_regularize(SVDContext& ctx, complexFormat** objectWaves, Real thresh_factor) {
   if(!ctx.initialized) return;
   
   int nlambda = ctx.nlambda;
@@ -85,21 +77,10 @@ void svdCtx_regularize(SVDContext& ctx, Real thresh_factor) {
   ctx.d_U = svdc_get_U_matrix(ctx.svd_handle);
   ctx.d_VT = svdc_get_VT_matrix(ctx.svd_handle);
   
-  // Print singular values as energy percentage
-  Real* h_S = new Real[nlambda];
-  myMemcpyD2H(h_S, ctx.d_S, nlambda*sizeof(Real));
-  Real sum_sigma2 = 0;
-  for(int i = 0; i < nlambda; i++) sum_sigma2 += h_S[i] * h_S[i];
-  fmt::println("Singular values (energy percentage):");
-  for(int i = 0; i < nlambda; i++){
-    Real pct = 100.0 * h_S[i] * h_S[i] / sum_sigma2;
-    fmt::println("  sigma[{}] = {:.4f}%", i, pct);
-  }
-  
-  // Shrinkage: soft-threshold sigma vector
-  Real thresh = h_S[0] * thresh_factor;
+  // Shrinkage: soft-threshold sigma vector; threshold computed on device (no D2H sync)
+  setThreshFromSigma(ctx.d_S, thresh_factor, ctx.d_thresh);
   resize_cuda_image(nlambda, 1);
-  regularize(ctx.d_S, thresh);
+  regularizePtr(ctx.d_S, ctx.d_thresh);
   
   // Scale U columns by thresholded sigmas
   resize_cuda_image(nlambda, npix);
@@ -109,23 +90,19 @@ void svdCtx_regularize(SVDContext& ctx, Real thresh_factor) {
   int gemm_status = svdc_reconstruct(ctx.svd_handle, ctx.d_U, ctx.d_VT, ctx.svdA, npix, nlambda, nlambda);
   if(gemm_status != 0) fmt::println("GEMM reconstruction failed");
   
-  // Shrink side info (sub-tile deviations) with the same threshold
+  // Shrink side info (sub-tile deviations, in-place in objectWaves) with the same threshold
   for(int il = 0; il < nlambda; il++){
-    if(il == nlambda-1) continue;  // longest lambda has no side-info buffer
+    if(il == nlambda-1) continue;  // longest lambda has no side info
     int S_row = (int)(ctx.row_O * ctx.lambdas[0] / ctx.lambdas[il] + 0.5);
     int S_col = (int)(ctx.column_O * ctx.lambdas[0] / ctx.lambdas[il] + 0.5);
     resize_cuda_image(S_row, S_col);
-    regularize(ctx.alignImgArr[il], thresh);
+    regularizePtr(objectWaves[il], ctx.d_thresh);
   }
-  
-  delete[] h_S;
 }
 
 void svdCtx_upsample(SVDContext& ctx, complexFormat** objectWaves) {
   int nlambda = ctx.nlambda;
   int npix = ctx.npix;
-  
-  WindowParams wp;
   
   for(int j = 0; j < nlambda; j++){
     Real lr = ctx.lambdas[0] / ctx.lambdas[j];
@@ -133,37 +110,21 @@ void svdCtx_upsample(SVDContext& ctx, complexFormat** objectWaves) {
     int Sc = (int)(ctx.column_O * lr + 0.5);
     
     if(j == nlambda - 1){
-      resize_cuda_image(ctx.alignC_row, ctx.alignC_col);
-      wp.shiftx = (ctx.row_O - ctx.alignC_row) / 2;
-      wp.shifty = (ctx.column_O - ctx.alignC_col) / 2;
-      wp.objrow = ctx.row_O;
-      wp.objcol = ctx.column_O;
-      updateWindow(objectWaves[j], wp, ctx.svdA + (size_t)j * npix);
+      // lambda-max: svdA row already alignC x alignC = objectWaves[j]; plain copy back
+      myMemcpyD2D(objectWaves[j], ctx.svdA + (size_t)j * npix, (size_t)npix * sizeof(complexFormat));
     } else {
-      complexFormat* img_j = ctx.alignImgArr[j];
-      
-      // Undo downsample: merge regularized tile means (svdA) with side info (img_j) back to Sr×Sc
+      // Undo downsample: merge regularized tile means (svdA) with in-place side info (objectWaves[j]) back to Sr×Sc
       resize_cuda_image(ctx.alignC_row, ctx.alignC_col);
-      upsample(ctx.svdA + (size_t)j * npix, img_j, Sr, Sc);
-      
-      // updateWindow(objectWaves ← img_j) Sr→row_O, centered
-      wp.shiftx = (ctx.row_O - Sr) / 2;
-      wp.shifty = (ctx.column_O - Sc) / 2;
-      wp.objrow = ctx.row_O;
-      wp.objcol = ctx.column_O;
-      updateWindow(objectWaves[j], wp, img_j);
+      upsample(ctx.svdA + (size_t)j * npix, objectWaves[j], Sr, Sc);
     }
     
-    resize_cuda_image(ctx.row_O, ctx.column_O);
+    resize_cuda_image(Sr, Sc);
   }
 }
 
 void svdCtx_destroy(SVDContext& ctx) {
   if(ctx.svd_handle >= 0) svdc_destroy(ctx.svd_handle);
   myCuFree(ctx.svdA);
-  if(ctx.alignImgArr){
-    for(int il = 0; il < ctx.nlambda; il++) if(ctx.alignImgArr[il]) myCuFree(ctx.alignImgArr[il]);
-    delete[] ctx.alignImgArr;
-  }
+  myCuFree(ctx.d_thresh);
   ctx.initialized = false;
 }

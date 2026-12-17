@@ -47,6 +47,10 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
   public:
     int row_O = 1280;  //in ptychography this is different from row (the size of probe).
     int column_O = 1280;
+    int* objRow = 0;  //shrunk per-λ object rows = row_O/λ̃ (svdCtx native region)
+    int* objCol = 0;
+    int* objOff = 0;  //per-λ slot offset in objectWave/objectWave_prev
+    int objTotal = 0; //Σ objRow*objCol
     int sz = 0;
     int doPhaseModulationPupil = 0;
     complexFormat* registerCache = 0;
@@ -208,7 +212,19 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       if(devstates) return;
       devstates = newRand(column_O * row_O);
       fmt::println("allocating memory");
-      myCuMalloc(complexFormat, objectWave, row_O*column_O*nlambda);
+      myMalloc(int, objRow, nlambda);
+      myMalloc(int, objCol, nlambda);
+      myMalloc(int, objOff, nlambda);
+      objTotal = 0;
+      int off = 0;
+      loop(i, nlambda){
+        objRow[i] = (int)(row_O * (lambdas[0]/lambdas[i]) + 0.5);
+        objCol[i] = (int)(column_O * (lambdas[0]/lambdas[i]) + 0.5);
+        objOff[i] = off;
+        off += objRow[i]*objCol[i];
+        objTotal += objRow[i]*objCol[i];
+      }
+      myCuMalloc(complexFormat, objectWave, objTotal);
       myCuMalloc(complexFormat, objectWave_t, row_O*column_O*nlambda);
       myCuMalloc(complexFormat, esw, row*column*nlambda);
       myMalloc(complexFormat*, objectWaves, nlambda);
@@ -218,7 +234,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       myCuMalloc(complexFormat, pupilpatternWave, row*column*nlambda);
       loop(i, nlambda){
         widths[i] = pupilSize / lambdas[i]; 
-        objectWaves[i] = objectWave + row_O*column_O*i;
+        objectWaves[i] = objectWave + objOff[i];
         pupilpatternWaves[i] = pupilpatternWave + row*column*i;
         esws[i] = esw + i*row*column;
       }
@@ -294,7 +310,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         int tmp;
         d_phase = readImage(pupil.Phase, tmp,tmp);
       }
-      myCuMalloc(complexFormat, pupilpatternWave_t, row*column*nlambda);
+      if(!pupilpatternWave_t) myCuMalloc(complexFormat, pupilpatternWave_t, row*column*nlambda);
       resize_cuda_image(row,column);
       createWaveFront(pupil_intensity, d_phase, pupilpatternWave_t, 1);
       myCuFree(pupil_intensity);
@@ -394,9 +410,9 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       myCuFree(window);
     }
     void initObject(){
-      resize_cuda_image(row_O,column_O);
       loop(i, nlambda){
         fmt::println("lambdas = {}", lambdas[i]);
+        resize_cuda_image(objRow[i], objCol[i]);
         complexFormat tmp = 1;
         linearConst(objectWaves[i], objectWaves[i], 0, tmp);
         //random(objectWaves[i], devstates);
@@ -476,7 +492,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       myDMalloc(Real, probeMax, nlambda);
       myCuDMallocClean(complexFormat, probeStep, row*column*nlambda);
       myCuDMallocClean(complexFormat, probe_prev, row*column*nlambda);
-      myCuDMallocClean(complexFormat, objectWave_prev, row_O*column_O*nlambda);
+      myCuDMallocClean(complexFormat, objectWave_prev, objTotal);
       myCuDMalloc(complexFormat, Fn, row*column*nlambda);
       myDMalloc(complexFormat*, Fns, nlambda);
       myDMalloc(complexFormat*, objectWave_prevs, nlambda);
@@ -500,7 +516,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       myCuDMalloc(Real, patternSum, row*column);
       loop(i, nlambda){
         objCaches[i] = objCache + i*row*column;
-        objectWave_prevs[i] = objectWave_prev + i*row_O*column_O;
+        objectWave_prevs[i] = objectWave_prev + objOff[i];
         probe_prevs[i] = probe_prev + i*row*column;
         probeSteps[i] = probeStep + i*row*column;
         Fns[i] = Fn + i*row*column;
@@ -521,7 +537,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       int vidhandle_O = 0;
 
       cuPlotter plt_O;
-      plt_O.init(row_O,column_O, outputDir);
+      plt_O.init(objRow[10], objCol[10], outputDir); // video writer dims must match recon_object frames (objectWaves[10])
       if(saveVideoEveryIter){
         vidhandle_O = plt_O.initVideo("recon_object.mp4",24, 1, online);
         plt_O.toVideo = -1;
@@ -549,14 +565,16 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       // STEP 1: per-wavelength masksum (just compute, not used yet)
       myDMalloc(Real*, masksums, nlambda);
       loop(il, nlambda) {
-        myCuMallocClean(Real, masksums[il], row_O*column_O);
-        resize_cuda_image(row, column);  // addWindow indexes the row×column pupilSupport slot via cuda geometry
+        myCuMallocClean(Real, masksums[il], objRow[il]*objCol[il]);
+        resize_cuda_image(row, column);
+        Real rebaseX = (row_O - objRow[il])*0.5;
+        Real rebaseY = (column_O - objCol[il])*0.5;
         loop(i, nscan) {
-          int posx = (int)round(scanposx[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row));
-          int posy = (int)round(scanposy[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column));
-          addWindow(masksums[il], WindowParams(posx, posy, row_O, column_O), pupilSupport + row*column*il);
+          int posx = (int)round(scanposx[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row) - rebaseX);
+          int posy = (int)round(scanposy[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column) - rebaseY);
+          addWindow(masksums[il], WindowParams(posx, posy, objRow[il], objCol[il]), pupilSupport + row*column*il);
         }
-        resize_cuda_image(row_O, column_O);
+        resize_cuda_image(objRow[il], objCol[il]);
         bitMap(masksums[il], masksums[il], 0.5);
       }
       // END STEP 1
@@ -576,19 +594,19 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           findMax(maxCache, row*column ,d_norm);
           if(iter >= update_probe_iter) {
             if(1){ // masksum-based objMax
-              resize_cuda_image(row_O,column_O);
+              resize_cuda_image(objRow[il],objCol[il]);
               getMod2(maxCache, objectWaves[il]);
               multiply(maxCache, maxCache, masksums[il]);
-              findMax(maxCache, row_O*column_O, d_norm+1);
+              findMax(maxCache, objRow[il]*objCol[il], d_norm+1);
             }else{ // crop-based objMax
-              resize_cuda_image(row_O>>3,column_O>>3);
-              crop(objectWaves[il], cropObj, row_O, column_O);
+              resize_cuda_image(objRow[il]>>3,objCol[il]>>3);
+              crop(objectWaves[il], cropObj, objRow[il], objCol[il]);
               getMod2(maxCache, cropObj);
-              findMax(maxCache, row_O*column_O/256, d_norm+1);
+              findMax(maxCache, objRow[il]*objCol[il]/64, d_norm+1);
             }
             myMemcpyD2H(h_norm, d_norm, 2*sizeof(Real));
             objMax[il] = h_norm[1];
-            resize_cuda_image(row_O,column_O);
+            resize_cuda_image(objRow[il],objCol[il]);
             applyThreshold(objectWaves[il], objectWaves[il], sqrt(objMax[il]));
             resize_cuda_image(row,column);
           }else{
@@ -596,7 +614,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           }
           probeMax[il] = h_norm[0];
           if(iter >= update_probe_iter){
-            resize_cuda_image(row_O,column_O);
+            resize_cuda_image(objRow[il],objCol[il]);
             Real sf = pow(probeMax[il]/objMax[il], 0.25);
             applyNorm(objectWaves[il], sf);
             applyNorm(objectWave_prevs[il], sf);
@@ -616,12 +634,12 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           Real posx0 = scanposx[i] + shiftx[i];
           Real posy0 = scanposy[i] + shifty[i];
           loop(il , nlambda){ // compute all diffraction patterns
-            Real posx = posx0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row);
-            Real posy = posy0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column);
+            Real posx = posx0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row) - (row_O-objRow[il])*0.5;
+            Real posy = posy0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column) - (column_O-objCol[il])*0.5;
             int shiftxpix = posx-round(posx);
             int shiftypix = posy-round(posy);
             bool shiftpix = fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3;
-            WindowParams wp(round(posx), round(posy), row_O, column_O);
+            WindowParams wp(round(posx), round(posy), objRow[il], objCol[il]);
             if(shiftpix){
               getWindow(objectWaves[il], wp, objCaches[il]);
               shiftWave(objCaches[il], shiftxpix, shiftypix);
@@ -653,8 +671,8 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           residual += findSum(tmp) / (row*column);
 
           loop(il , nlambda){
-            Real posx = posx0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row);
-            Real posy = posy0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column);
+            Real posx = posx0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row) - (row_O-objRow[il])*0.5;
+            Real posy = posy0 / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column) - (column_O-objCol[il])*0.5;
             int shiftxpix = posx-round(posx);
             int shiftypix = posy-round(posy);
             bool shiftpix = fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3;
@@ -674,16 +692,16 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             if(shiftpix){
               shiftWave(objCaches[il], -shiftxpix, -shiftypix);
             }
-            updateWindow(objectWaves[il], WindowParams(round(posx), round(posy), row_O, column_O), objCaches[il]);
+            updateWindow(objectWaves[il], WindowParams(round(posx), round(posy), objRow[il], objCol[il]), objCaches[il]);
           }
         }
         if(iter%20 == 0)
           fmt::println("iter = {}, residual = {}", iter, residual/nscan);
         //if(zernikeIter > iter){
-        resize_cuda_image(row_O, column_O);
         //if(zernikeIter > iter){
           loop(il,nlambda){
-            FISTA_step(objectWaves[il], objectWaves[il], 1e-3, NULL, row_O*column_O*sizeof(complexFormat));
+            resize_cuda_image(objRow[il], objCol[il]);
+            FISTA_step(objectWaves[il], objectWaves[il], 1e-3, NULL, objRow[il]*objCol[il]*sizeof(complexFormat));
             //L2_step(objectWaves[il], objectWaves[il], 1e-3, NULL, row_O*column_O*sizeof(complexFormat));
             //complexFormat sum = findSum(objectWaves[il], row_O*column_O);
             //sum /= cabsf(sum);
@@ -788,13 +806,13 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         }
         if(svdCtx.initialized){
           svdCtx_downsample(svdCtx, objectWaves);
-          svdCtx_regularize(svdCtx, 5e-4);
+          svdCtx_regularize(svdCtx, objectWaves, 5e-4);
           svdCtx_upsample(svdCtx, objectWaves);
         }
         if(mPIE > iter){ //momentum update
                          // STEP 3: remove constant phase per wavelength
-          resize_cuda_image(row_O, column_O);
           loop(il, nlambda){
+            resize_cuda_image(objRow[il], objCol[il]);
             multiply(objeff, objectWaves[il], masksums[il]);
             complexFormat sum = findSum(objeff);
             sum /= cabsf(sum);
@@ -808,7 +826,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             multiplyConj(pupilpatternWaves[il], pupilpatternWaves[il], sum);
           }
           // END STEP 3
-          resize_cuda_image(row_O*column_O*nlambda, 1);
+          resize_cuda_image(objTotal, 1);
           add(objectWave_prev, objectWave, objectWave_prev, -1);
           tkp1 = 0.5+sqrt(0.25+tk*tk);
           add(objectWave_prev, objectWave, objectWave_prev, (tk-1)/tkp1);
@@ -826,7 +844,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           }
         }
         if(saveVideoEveryIter && iter%saveVideoEveryIter == 0){
-          resize_cuda_image(row_O, column_O);
+          resize_cuda_image(objRow[10], objCol[10]);
           plt_O.toVideo = vidhandle_O;
           plt_O.plotData(objectWaves[10], HSV, 0, sqrt(nlambda), ("recon_object"+to_string(iter)).c_str(), 0, isFlip, 1, ("recon_object"+to_string(iter)).c_str());
           plt_O.toVideo = -1;
@@ -836,9 +854,9 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           plt.toVideo = -1;
         }
         if(iter == positionUpdateIter && verbose > 5){
-          resize_cuda_image(row_O,column_O);
-          plt_O.plotData(objectWave, MOD2, 0, 1, "ptycho_b4position", 0, 0, 0, 0);
-          plt_O.plotData(objectWave, PHASE, 0, 1, "ptycho_b4positionphase", 0, 0, 0, 0);
+          resize_cuda_image(objRow[0], objCol[0]);
+          plt_O.plotData(objectWaves[0], MOD2, 0, 1, "ptycho_b4position", 0, 0, 0, 0);
+          plt_O.plotData(objectWaves[0], PHASE, 0, 1, "ptycho_b4positionphase", 0, 0, 0, 0);
           resize_cuda_image(row,column);
         }
         }
@@ -867,9 +885,9 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
 
         // Final SVD reconstruction with plots
         if(svdCtx.initialized){
-          resize_cuda_image(row_O, column_O);
           for(int il = 0; il < nlambda; il++){
-            complexFormat sum = findSum(objectWaves[il], row_O * column_O);
+            resize_cuda_image(objRow[il], objCol[il]);
+            complexFormat sum = findSum(objectWaves[il], objRow[il] * objCol[il]);
             sum /= hypot(crealf(sum), cimagf(sum));
             multiplyConj(objectWaves[il], objectWaves[il], sum);
             string label = "ptycho_afterIterwave" + to_string(il);
@@ -886,7 +904,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             plt.plotData(svdCtx.svdA + il*svdCtx.npix, HSV, 0, sqrt(nlambda), label.c_str(), 0, isFlip, 0, label.c_str());
           }
           
-          svdCtx_regularize(svdCtx, 0.01f);
+          svdCtx_regularize(svdCtx, objectWaves, 0.01f);
           
           resize_cuda_image(svdCtx.alignC_row, svdCtx.alignC_col);
           Real* h_S_tmp = new Real[nlambda];
@@ -907,7 +925,8 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           svdCtx_upsample(svdCtx, objectWaves);
           
           for(int j = 0; j < nlambda; j++){
-            string label = "svd_reg_padded_lam" + to_string(j);
+            string label = "svd_reg_lam" + to_string(j);
+            resize_cuda_image(objRow[j], objCol[j]);
             plt.plotData(objectWaves[j], HSV, 0, sqrt(nlambda), label.c_str(), 0, isFlip, 0, label.c_str());
           }
         }

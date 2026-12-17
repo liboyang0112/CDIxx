@@ -9,7 +9,7 @@ struct SVDContext {
   
   // Aligned-grid buffers
   complexFormat *svdA;
-  complexFormat **alignImgArr;
+  Real* d_thresh;
   
   // SVD handle and derived device pointers
   int svd_handle;
@@ -23,7 +23,7 @@ struct SVDContext {
 void svdCtx_init(SVDContext& ctx, int nlambda, int row_O, int column_O,
                  const double* lambdas);
 void svdCtx_downsample(SVDContext& ctx, complexFormat** objectWaves);
-void svdCtx_regularize(SVDContext& ctx, Real thresh_factor);
+void svdCtx_regularize(SVDContext& ctx, complexFormat** objectWaves, Real thresh_factor);
 void svdCtx_upsample(SVDContext& ctx, complexFormat** objectWaves);
 void svdCtx_destroy(SVDContext& ctx);
 
