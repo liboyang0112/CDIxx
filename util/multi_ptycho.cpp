@@ -548,9 +548,9 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       fmt::println("Max overlap = {}, Redundancy = {}", maxOverlap, redundancy - 1);
       // STEP 1: per-wavelength masksum (just compute, not used yet)
       myDMalloc(Real*, masksums, nlambda);
-      resize_cuda_image(row, column);
       loop(il, nlambda) {
         myCuMallocClean(Real, masksums[il], row_O*column_O);
+        resize_cuda_image(row, column);  // addWindow indexes the row×column pupilSupport slot via cuda geometry
         loop(i, nscan) {
           int posx = (int)round(scanposx[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(row_O-row));
           int posy = (int)round(scanposy[i] / lambdas[il] + (lambdas[il]-1)/(2*lambdas[il])*(column_O-column));
@@ -759,9 +759,6 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             }
             if(dozernike){
               loop(il, nlambda){
-                if(iter == zernikeIter - 1 || (iter <zernikeIter && iter == nIter-1)) {
-                  plt.plotData(pupilpatternWaves[il], HSV, 0, 0.9/sqrt(probeMax[il]), ("recon_pupil_b4_proj"+to_string(il)).c_str(), 0, 0, 1, ("recon_pupil_b4_proj"+to_string(il)).c_str());
-                }
                 resize_cuda_image(widths[il], widths[il]);
                 crop((complexFormat*)pupilpatternWaves[il], zernikeCrop, row, column);
                 zernike_compute(zernike[il], zernikeCrop, Real(widths[il]-1)/2, Real(widths[il]-1)/2, Real(widths[il])/2, 5e-6, zernike_coeff + il*nmodes);
@@ -773,6 +770,9 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
               if(dozernike){
                 zernike_reconstruct(zernike[il], zernikeCrop, Real(widths[il])/2, zernike_coeff + il*nmodes);
                 resize_cuda_image(row, column);
+                if(iter == zernikeIter - 1 || (iter <zernikeIter && iter == nIter-1)) {
+                  plt.plotData(pupilpatternWaves[il], HSV, 0, 0.9/sqrt(probeMax[il]), ("recon_pupil_b4_proj"+to_string(il)).c_str(), 0, 0, 1, ("recon_pupil_b4_proj"+to_string(il)).c_str());
+                }
                 pad(zernikeCrop, pupilpatternWaves[il], widths[il], widths[il]);
                 if(iter == zernikeIter - 1 || (iter <zernikeIter && iter == nIter-1)) {
                   plt.plotData(pupilpatternWaves[il], HSV, 0, 0.9/sqrt(probeMax[il]), ("recon_pupil_proj"+to_string(il)).c_str(), 0, 0, 1, ("recon_pupil_proj"+to_string(il)).c_str());
@@ -819,7 +819,7 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
           if(momentum_probe){
             tkp1probe = 0.5+sqrt(0.25+tkprobe*tkprobe);
             add(probe_prev, pupilpatternWave, probe_prev, -1);
-            add(probe_prev, pupilpatternWave, probe_prev, 0.9*(tkprobe-1)/tkp1probe);
+            add(probe_prev, pupilpatternWave, probe_prev, 0.5*(tkprobe-1)/tkp1probe);
             tmp = pupilpatternWave; pupilpatternWave = probe_prev; probe_prev = tmp;
             tmp1 = pupilpatternWaves; pupilpatternWaves = probe_prevs; probe_prevs = tmp1;
             tkprobe = tkp1probe;
