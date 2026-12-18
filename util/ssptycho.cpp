@@ -299,7 +299,6 @@ class ssptycho : public readConfig{
     void iterate(){
       Real norm = 1./sqrt(row*column);
       // Allocate block buffers
-      myCuDMalloc(complexFormat, Fn, row*column);
       myCuDMalloc(complexFormat, esw, row*column);
       myCuDMallocClean(complexFormat, objectWave_prev, row*column);
       myCuDMallocClean(complexFormat, probe_prev, row*column);
@@ -381,11 +380,10 @@ class ssptycho : public readConfig{
         objMax = probeMax = sqrt(objMax*probeMax);
         multiply(esw, pupilpatternWave, objectWave);
         if(iter == nIter-1) plt.plotData(esw, HSV, 0, 1, "recon_esw", 0, 0, 1, "recon_esw");
-        myFFT(esw, Fn);
-        if(iter == nIter-1) plt.plotData(Fn, MOD2, 1, exposure/(row*column), "recon_pattern.jpg", 1, 0, 1, 0);
-        applyModAccurate(Fn, pattern, beamstop, norm);
-        myIFFT(Fn, Fn);
-        subNorm(esw, Fn, norm);   // fused: esw -= Fn*norm
+        myFFT(esw,esw);
+        if(iter == nIter-1) plt.plotData(esw, MOD2, 1, exposure/(row*column), "recon_pattern.jpg", 1, 0, 1, 0);
+        applyModAccurateSub(esw, pattern, beamstop, norm, norm);
+        myIFFT(esw,esw);
         if(iter < update_probe_iter) {
           updateObject(objectWave, pupilpatternWave, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
         }else {
@@ -480,7 +478,6 @@ class ssptycho : public readConfig{
       if(saveVideoEveryIter){
         plt.saveVideo(vidhandle_object);
       }
-      myCuFree(Fn);
       myCuFree(esw);
     }
 };

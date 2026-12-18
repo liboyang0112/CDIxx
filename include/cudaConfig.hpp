@@ -122,6 +122,8 @@ void ccdRecord(complexFormat* data, complexFormat* wave, int noiseLevel, void* s
 void fillRedundantR2C(complexFormat* data, complexFormat* dataout, Real factor);
 void applyMod(complexFormat* source, Real* target, Real *bs = 0, int noiseLevel = 0, Real norm = 1);
 void applyMod(complexFormat* source, Real* source_mod2, Real* target, Real *bs = 0, int noiseLevel = 0, Real norm = 1);
+void applyModSub(complexFormat* source, Real* source_mod2, Real* target, Real *bs = 0, int noiseLevel = 0, Real norm = 1);
+void applyModAccurateSub(complexFormat* source, Real* target, Real *bs = 0, Real norm = 1, Real prescale = 1);
 void applyModAccurate(complexFormat* source, Real* target, Real *bs = 0, Real norm = 1);
 void applyModAccurate(complexFormat* source, Real* source_mod2, Real* target, Real *bs = 0, Real norm = 1);
 void applyModAbs(complexFormat* source, Real* target, void *state = 0);

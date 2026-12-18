@@ -493,8 +493,6 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
       myCuDMallocClean(complexFormat, probeStep, row*column*nlambda);
       myCuDMallocClean(complexFormat, probe_prev, row*column*nlambda);
       myCuDMallocClean(complexFormat, objectWave_prev, objTotal);
-      myCuDMalloc(complexFormat, Fn, row*column*nlambda);
-      myDMalloc(complexFormat*, Fns, nlambda);
       myDMalloc(complexFormat*, objectWave_prevs, nlambda);
       myDMalloc(complexFormat*, probe_prevs, nlambda);
       myDMalloc(complexFormat*, probeSteps, nlambda);
@@ -519,7 +517,6 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         objectWave_prevs[i] = objectWave_prev + objOff[i];
         probe_prevs[i] = probe_prev + i*row*column;
         probeSteps[i] = probeStep + i*row*column;
-        Fns[i] = Fn + i*row*column;
         createCircleMask(pupilSupport + row*column*i, Real(row+1)/2, Real(column+1)/2, Real(pupilSize)/(2*lambdas[i]));
       }
       resize_cuda_image(row,column);
@@ -656,10 +653,10 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             } else {
               windowMultiply(objectWaves[il], wp, pupilpatternWaves[il], esws[il], objCaches[il]);
             }
-            myFFT(esws[il],Fns[il]);
-            if(il == 0) getMod2(patternSum, Fns[0]);
+            myFFT(esws[il],esws[il]);
+            if(il == 0) getMod2(patternSum, esws[0]);
             else
-              addMod2(patternSum, Fns[il]);
+              addMod2(patternSum, esws[il]);
           }
           // ------------- sum patterns and compare to detector data ----------------
           if((iter == nIter - 1) && i % 10 == 0){
@@ -676,9 +673,8 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
             int shiftxpix = posx-round(posx);
             int shiftypix = posy-round(posy);
             bool shiftpix = fabs(shiftxpix)>1e-3||fabs(shiftypix)>1e-3;
-            applyMod(Fns[il], patternSum, patterns[i],beamstop, noiseLevel, norm);
-            myIFFT(Fns[il],Fns[il]);
-            add(esws[il], Fns[il], -norm);
+            applyModSub(esws[il], patternSum, patterns[i], beamstop, noiseLevel, norm);
+            myIFFT(esws[il],esws[il]);
             if(isFresnel) {
               propagate_esw.lambda = lambdas[il]*lambda;
               propagate_esw.removeFresnelPhase(esws[il]);
@@ -880,7 +876,6 @@ class multi_ptycho : public readConfig, public broadBand_constRatio{
         }
         myCuFree(d_norm);
         myFree(h_norm);
-        myCuFree(Fn);
         myCuFree(objCache);
 
         // Final SVD reconstruction with plots
