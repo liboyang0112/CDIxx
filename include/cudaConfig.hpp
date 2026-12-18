@@ -92,6 +92,9 @@ void applyConvolution(size_t sz, Real *input, Real *output, Real* kernel, int ke
 void applyGaussMult(complexFormat* input, complexFormat* output, Real sigma, bool isFreq);
 void regularize(complexFormat* object, Real sigma);
 void regularize(Real* object, Real sigma);
+void setThreshFromSigma(const Real* d_S, Real factor, Real* d_thresh);
+void regularizePtr(complexFormat* object, const Real* d_thresh);
+void regularizePtr(Real* object, const Real* d_thresh);
 void scaleColumns(complexFormat* U, Real* S);
 void applyGaussMult(Real* input, Real* output, Real sigma, bool isFreq, Real x0, Real y0);
 void multiplyShift(complexFormat* wave, Real shiftx, Real shifty);
@@ -119,6 +122,8 @@ void ccdRecord(complexFormat* data, complexFormat* wave, int noiseLevel, void* s
 void fillRedundantR2C(complexFormat* data, complexFormat* dataout, Real factor);
 void applyMod(complexFormat* source, Real* target, Real *bs = 0, int noiseLevel = 0, Real norm = 1);
 void applyMod(complexFormat* source, Real* source_mod2, Real* target, Real *bs = 0, int noiseLevel = 0, Real norm = 1);
+void applyModSub(complexFormat* source, Real* source_mod2, Real* target, Real *bs = 0, int noiseLevel = 0, Real norm = 1);
+void applyModAccurateSub(complexFormat* source, Real* target, Real *bs = 0, Real norm = 1, Real prescale = 1);
 void applyModAccurate(complexFormat* source, Real* target, Real *bs = 0, Real norm = 1);
 void applyModAccurate(complexFormat* source, Real* source_mod2, Real* target, Real *bs = 0, Real norm = 1);
 void applyModAbs(complexFormat* source, Real* target, void *state = 0);
@@ -143,6 +148,7 @@ void padinner(Real* src, Real* dest, int row, int col, Real norm = 1);
 void padinner(complexFormat* src, complexFormat* dest, int row, int col, Real norm = 1);
 // Arbitrary-ratio area-decimation split/merge (tile mean + per-tile deviation side info, exact bijection); geometry contract: downsample expects full-size geometry and leaves h x w; upsample expects h x w geometry and restores frow x fcol.
 void downsample(complexFormat* input, complexFormat* output, int h, int w);
+void downsample_split(complexFormat* input, complexFormat* output, complexFormat* sideinfo, int h, int w);
 void upsample(complexFormat* input, complexFormat* output, int frow, int fcol);
 void createGauss(Real* data, int sz, Real sigma);
 void ssimMap(Real* mu1, Real* mu2, Real* sigma1sq, Real* sigma2sq, Real* sigma12, Real C1, Real C2);

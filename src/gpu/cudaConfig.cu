@@ -406,6 +406,28 @@ cuFunc(regularize,(Real* object, Real sigma),(object,sigma),{
   object[index] = copysignf(max(fabsf(x) - sigma,0.), x);
 });
 
+// Device-side threshold: d_thresh[0] = d_S[0] * factor; avoids host D2H sync
+__global__ void k_setThresh(const Real* d_S, Real factor, Real* d_thresh){ *d_thresh = d_S[0] * factor; }
+void setThreshFromSigma(const Real* d_S, Real factor, Real* d_thresh){ k_setThresh<<<1,1>>>(d_S, factor, d_thresh); gpuerr(); }
+
+void regularizePtr(complexFormat* object, const Real* d_thresh){
+  EL1(object, object,
+    [=]__device__(cuComplex x)->cuComplex{
+      Real sigma = *d_thresh;
+      Real mod = cabs(x);
+      if(mod <= sigma) return cuComplex();
+      Real factor = 1 - sigma/mod;
+      return make_float2(x.x*factor, x.y*factor);
+    });
+}
+
+cuFunc(regularizePtr,(Real* object, const Real* d_thresh),(object,d_thresh),{
+  cuda1Idx();
+  Real sigma = *d_thresh;
+  Real x = object[index];
+  object[index] = copysignf(max(fabsf(x) - sigma,0.), x);
+});
+
 cuFunc(applyGaussMult,(complexFormat* input, complexFormat *output, Real sigma, bool isFreq),(input,output, sigma,isFreq),{
     cudaIdx()
     Real xrel, yrel;
@@ -1374,6 +1396,32 @@ void downsample(complexFormat* input, complexFormat* output, int h, int w){
     if(h < 1 || w < 1 || h > H || w > W){ fmt::println(stderr, "downsample: need 1 <= {}x{} <= {}x{}", h, w, H, W); return; }
     resize_cuda_image(h, w);
     downsampleWrap<<<numBlocks, threadsPerBlock>>>(h, w, H, W, input, output);
+    gpuerr();
+}
+
+// Split variant: reads input unchanged, writes tile means to output and per-tile deviations to sideinfo (separate buffer).
+__global__ void downsampleSplitWrap(int cuda_row, int cuda_column, int H, int W, complexFormat* input, complexFormat* output, complexFormat* sideinfo){
+    cudaIdx()
+    int R0 = (int)((long long)x*H/cuda_row), R1 = (int)((long long)(x+1)*H/cuda_row);
+    int C0 = (int)((long long)y*W/cuda_column), C1 = (int)((long long)(y+1)*W/cuda_column);
+    int k = (R1-R0)*(C1-C0);
+    cuComplex s = make_float2(0,0);
+    for(int r = R0; r < R1; r++)
+      for(int c = C0; c < C1; c++)
+        s = s + input[r*W+c];
+    cuComplex LL = s/k;
+    output[x*cuda_column+y] = LL;
+    for(int r = R0; r < R1; r++)
+      for(int c = C0; c < C1; c++){
+        if(r == R0 && c == C0) continue;
+        sideinfo[r*W+c] = input[r*W+c] - LL;
+      }
+}
+void downsample_split(complexFormat* input, complexFormat* output, complexFormat* sideinfo, int h, int w){
+    int H = getCudaRows(), W = getCudaCols();
+    if(h < 1 || w < 1 || h > H || w > W){ fmt::println(stderr, "downsample_split: need 1 <= {}x{} <= {}x{}", h, w, H, W); return; }
+    resize_cuda_image(h, w);
+    downsampleSplitWrap<<<numBlocks, threadsPerBlock>>>(h, w, H, W, input, output, sideinfo);
     gpuerr();
 }
 

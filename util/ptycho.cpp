@@ -523,7 +523,6 @@ class ptycho : public readConfig{
       resize_cuda_image(row,column);
       Real objMax = 1;
       Real probeMax = 1;
-      myCuDMalloc(complexFormat, Fn, row*column);
       myCuDMallocClean(complexFormat, probeStep, row*column);
       myCuDMallocClean(complexFormat, probe_prev, row*column);
       myCuDMalloc(complexFormat, objCache, row*column);
@@ -675,25 +674,18 @@ class ptycho : public readConfig{
           } else {
             windowMultiply(objectWave, wp, pupilpatternWave, esw, objCache);
           }
-          myFFT(esw,Fn);
-          if(iter == nIter - 1){
-            verbose(4,plt.plotData(Fn, MOD2, 1, exposure/(row*column), ("ptycho_recon_pattern" + to_string(i)).c_str(), 1, 0, 1, 0));
+          myFFT(esw,esw);
+          if(iter == nIter -1){
+            verbose(4,plt.plotData(esw, MOD2, 1, exposure/(row*column), ("ptycho_recon_pattern" + to_string(i)).c_str(), 1, 0, 1, 0));
           }
           if(doUpdatePosition) {
-            applyNorm(Fn, norm);
-            updatePosition(i, objCache, pupilpatternWave, patterns[i], Fn);
-            if(iter < 2000 || 1)
-              applyModAccurate(Fn, patterns[i],beamstop, 1);
-            else
-              applyMod(Fn, patterns[i],beamstop, noiseLevel, 1);
-          }else {
-            if(iter < 2000 || 1)
-              applyModAccurate(Fn, patterns[i],beamstop, norm);
-            else
-              applyMod(Fn, patterns[i],beamstop, noiseLevel, norm);
+            applyNorm(esw, norm);
+            updatePosition(i, objCache, pupilpatternWave, patterns[i], esw);
+            applyModAccurateSub(esw, patterns[i], beamstop, norm, 1);
+          } else {
+            applyModAccurateSub(esw, patterns[i], beamstop, norm, norm);
           }
-          myIFFT(Fn,Fn);
-          subNorm(esw, Fn, norm);   // fused: esw -= Fn*norm (was applyNorm(Fn,norm)+add(esw,Fn,-1))
+          myIFFT(esw,esw);
           //if(doUpdatePosition) updatePosition(i, objCache, pupilpatternWave, Fn);
           if(iter < update_probe_iter) {
             updateObject(objCache, pupilpatternWave, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
@@ -919,7 +911,6 @@ class ptycho : public readConfig{
       }
       myCuFree(d_norm);
       myFree(h_norm);
-      myCuFree(Fn);
       myCuFree(objCache);
       Real crop_ratio = 1;
       int rowc = row_O*crop_ratio;

@@ -491,6 +491,63 @@ cuFunc(applyMod,(complexFormat* source, Real* source_mod2, Real* target, Real *b
     source[index] = make_cuComplex(scale * rx, scale * ry);
 })
 
+// fused residual: source = norm*(norm*source - correction); IFFT then yields esw_orig - norm*IFFT(C)
+cuFunc(applyModSub,(complexFormat* source, Real* source_mod2, Real* target, Real *bs, int noiseLevel, Real norm),
+    (source, source_mod2, target, bs, noiseLevel, norm),
+{
+    cuda1Idx();
+    cuComplex orig = source[index];
+    Real px = orig.x*norm, py = orig.y*norm; // prescale
+    Real mod2 = fmaxf(0.0f, target[index]);
+    cuComplex res;
+    if (bs && bs[index] > 0.5f) {
+        res = make_cuComplex(0.0f, 0.0f);
+    } else {
+        Real srcmod2 = source_mod2[index];
+        Real maximum = vars.scale * 0.95f;
+        if (mod2 >= maximum) { mod2 = fmaxf(mod2, srcmod2); }
+        Real tolerance = sqrtf(noiseLevel+mod2*vars.rcolor/vars.scale) * vars.scale / vars.rcolor;
+        Real diff = mod2 - srcmod2;
+        Real val = mod2;
+        if (diff > tolerance) { val -= tolerance; }
+        else if (diff < -tolerance) { val += tolerance; }
+        if (srcmod2 == 0.0f) {
+            res = make_cuComplex(0.0f, 0.0f);
+        } else {
+            Real scale = sqrtf(fmaxf(val, 0.0f) / srcmod2);
+            res = make_cuComplex(px - scale*px, py - scale*py);
+        }
+    }
+    source[index] = make_cuComplex(res.x*norm, res.y*norm); // postscale folded pre-IFFT
+})
+
+// fused residual: source = norm*(prescale*source - C), C = applyModAccurate law on prescale*source;
+// IFFT then yields esw_orig - norm*IFFT(C); prescale = norm for raw Fn, 1 for already-prescaled input
+cuFunc(applyModAccurateSub,(complexFormat* source, Real* target, Real *bs, Real norm, Real prescale),
+    (source, target, bs, norm, prescale),
+{
+    cuda1Idx();
+    cuComplex orig = source[index];
+    Real px = orig.x*prescale, py = orig.y*prescale;
+    Real mod2 = fmaxf(0.0f, target[index]);
+    Real srcmod2 = px*px + py*py;
+    cuComplex res;
+    if (bs && bs[index] > 0.5f) {
+        res = make_cuComplex(0.0f, 0.0f); // C = px
+    } else if (srcmod2 == 0.0f) {
+        res = make_cuComplex(px, py);     // C = 0
+    } else {
+        Real maximum = vars.scale * 0.95f;
+        if (mod2 >= maximum && srcmod2 >= mod2) {
+            res = make_cuComplex(0.0f, 0.0f); // C = px
+        } else {
+            Real scale = sqrtf(mod2 / srcmod2);
+            res = make_cuComplex(px - scale*px, py - scale*py);
+        }
+    }
+    source[index] = make_cuComplex(res.x*norm, res.y*norm);
+})
+
 cuFunc(applyMod,(complexFormat* source, Real* target, Real *bs, int noiseLevel, Real bsnorm),
     (source, target, bs, noiseLevel, bsnorm),
 {
