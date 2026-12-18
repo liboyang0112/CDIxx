@@ -474,16 +474,19 @@ class stripedptycho : public readConfig{
           myFFT(esw, esw);
           
           if(computeResidual){
-            getMod2(diff2_resid, esw);
-            applyNorm(diff2_resid, 1.0/(row*column));
-            add(diff2_resid, diff2_resid, patterns[s], -1);
+            getMod2(diff2_resid, esw);  // |FFT(esw)|^2 (Real*)
+            applyNorm(diff2_resid, 1.0/(row*column));  // match patterns[s] scaling
+            
+            // Compute difference and zero out overexposed pixels (same as multi_ptycho:665-668)
+            addRemoveOE(diff2_resid, diff2_resid, patterns[s], -1);
+            power(diff2_resid, diff2_resid, 2);  // square the difference (always positive)
             err_sum += findSum(diff2_resid)/(row*column);
           }
           
           applyModAccurateSub(esw, patterns[s], beamstop, norm, norm);   // constrain to pattern s
           myIFFT(esw, esw);  // back to object plane for updateObject
           
-          updateObject(objectWave, pupilpatternWave_t, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
+          updateObject(objectWave, pupilpatternWave_t, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax, .objectStepsize = 0.1});
         }
         if(computeResidual){
           fmt::println("iter {}: residual = {:.6e}", iter, err_sum / nDelay);
