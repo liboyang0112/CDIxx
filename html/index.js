@@ -22,8 +22,30 @@ function loadImage() {
     document.getElementById('prtf_plt').src = path + "prtf.pdf" + "?t=" + timestamp + "#toolbar=0";
 }
 
+// Load processimg_run outputs (bit.png / logimagemerged.jpg / autocorrelation.jpg)
+// from the output-name subfolder of the selected data set.
+function loadProcessImages() {
+    if (!workpath) return;
+    const list = document.getElementsByName("idata");
+    let idata = "1";
+    for (let i = 0; i < list.length; i++) {
+        if (list[i].checked) idata = list[i].value;
+    }
+    const out = document.getElementById('runimgout' + idata).value;
+    if (!out) return;
+    const timestamp = getTimestamp();
+    const dir = repo + workpath + "/" + out + "/";
+    document.getElementById('proc_bit').src = dir + "bit.png" + "?t=" + timestamp;
+    document.getElementById('proc_bit').title = "Thresholded difference (" + out + ")";
+    document.getElementById('proc_merged').src = dir + "logimagemerged.jpg" + "?t=" + timestamp;
+    document.getElementById('proc_merged').title = "Merged log image (" + out + ")";
+    document.getElementById('proc_autocorr').src = dir + "autocorrelation.jpg" + "?t=" + timestamp;
+    document.getElementById('proc_autocorr').title = "Autocorrelation (" + out + ")";
+}
+
 // ==================== Image Selection ====================
-const cdiImages = ['recon', 'recon_phase', 'recon_input', 'solved', 'residual_img', 'logimg'];
+const cdiImages = ['recon', 'recon_phase', 'recon_input', 'solved', 'residual_img', 'logimg',
+                   'proc_bit', 'proc_merged', 'proc_autocorr'];
 cdiImages.forEach(id => selectListenerWithInspect(id));
 
 // ==================== Event Listeners ====================
@@ -55,6 +77,8 @@ document.getElementById("setpath")?.addEventListener('click', async () => {
         .then(data => {
             autoFillDictionary["spect"] = data;
         });
+
+    loadProcessImages();
 });
 
 // ==================== Upload Functions ====================
@@ -144,7 +168,7 @@ document.getElementById("prepare")?.addEventListener('click', async () => {
         const response = await fetch(url_cmd, { method: 'POST', body: cmd });
         const data = await response.text();
         document.getElementById('preparelog').innerText = data;
-        document.getElementById('logimg').src = path + "logimagemerged.jpg?t=" + getTimestamp();
+        loadProcessImages();
         clearLoading('prepare');
         showNotification('Data preparation completed', 'success');
     } catch (error) {
@@ -324,5 +348,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const videoEl = document.getElementById('cdixxVideo');
         videoEl.src = repo + workpath + '/recon_object.mp4';
+        loadProcessImages();
     }
 });
