@@ -33,9 +33,9 @@ F(exposure,0)F(exposurepupil,0)F(oversampling,0)F(oversampling_spt,0)F(lambda,0)
 
 // Parameters looked up in the optional "ptycho" config section, with a
 // backward-compatible fallback to the same keys under "Job". Mostly ptycho
-// knobs; tiltAngle is also used by cdi.cc (cdi configs keep it under Job).
+// knobs; tiltAngle and lanczos are also used by cdi.cc (cdi configs keep them under Job).
 #define PTYCHOBOOLVAR(F) \
-F(L1Norm,1)F(cancelFresnel,0)F(aniso,0)
+F(L1Norm,1)F(cancelFresnel,0)F(aniso,0)F(lanczos,1)
 
 #define PTYCHOINTVAR(F) \
 F(zernikeIter, 0)F(scanx,3)F(scany,3)F(computeErrorEveryIter,0)F(mPIE,9999)

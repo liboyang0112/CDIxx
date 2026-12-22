@@ -387,9 +387,9 @@ class ptycho : public readConfig{
           myCuDMalloc(Real, d_corrected, row*column);
           myMemcpyD2D(d_center, patterns[i], row*column*sizeof(Real));
           cudaConvertFO(d_center);
-          reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens, aniso);
+          reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens, aniso, lanczos);
           plt.plotData(d_tilted, MOD, 0, exposure, ("sim_afterDistortion"+to_string(i)).c_str(), 1, 0, 1, 0);
-          reflCorrectToRegular(d_tilted, d_corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso);
+          reflCorrectToRegular(d_tilted, d_corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso, lanczos);
           plt.plotData(d_corrected, MOD, 0, exposure, ("sim_afterCorrection"+to_string(i)).c_str(), 1, 0, 1, 0);
           cudaConvertFO(d_tilted);
           myMemcpyD2D(patterns[i], d_tilted, row*column*sizeof(Real));
@@ -608,7 +608,7 @@ class ptycho : public readConfig{
         myCuDMalloc(Real, corrected, row*column);
         for(int i = 0; i < nscan; i++){
           cudaConvertFO(patterns[i]);
-          reflCorrectToRegular(patterns[i], corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso);
+          reflCorrectToRegular(patterns[i], corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso, lanczos);
           myMemcpyD2D(patterns[i], corrected, row*column*sizeof(Real));
           cudaConvertFO(patterns[i]);
         }

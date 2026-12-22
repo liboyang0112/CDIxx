@@ -105,7 +105,7 @@ void CDI::readPattern(){
   // Apply reflection correction if tilt angle is non-zero
   if(tiltAngle != 0){
     myCuDMalloc(Real, corrected, row*column);
-    reflCorrectToRegular(patternData, corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens);
+    reflCorrectToRegular(patternData, corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, 0, lanczos);
     myMemcpyD2D(patternData, corrected, row*column*sizeof(Real));
     myCuFree(corrected);
   }
@@ -201,9 +201,9 @@ void CDI::prepareIter(){
       myMemcpyD2D(d_center, patternData, row*column*sizeof(Real));
       cudaConvertFO(d_center);
       plt.plotData(d_center, MOD, 0, exposure, "tilt_b4distortion", 1, 0, 1, 0);
-      reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens);
+      reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens, 0, lanczos);
       plt.plotData(d_tilted, MOD, 0, exposure, "tilt_afterDistortion", 1, 0, 1, 0);
-      reflCorrectToRegular(d_tilted, d_center, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens);
+      reflCorrectToRegular(d_tilted, d_center, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, 0, lanczos);
       plt.plotData(d_center, MOD, 0, exposure, "tilt_afterCorrection", 1, 0, 1, 0);
       cudaConvertFO(d_center);
       myMemcpyD2D(patternData, d_center, row*column*sizeof(Real));

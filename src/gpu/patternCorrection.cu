@@ -379,6 +379,325 @@ cuFunc(reflSimulateSineAnisoKernel, (Real* input, Real* output,
                 + wc2*input[r*cuda_column+cw[2]] + wc3*input[r*cuda_column+cw[3]];
 })
 
+// === Lanczos variants: same mappings/BCs as above; L(x) = sinc(x)*sinc(x/4.5), exactly 9 taps per axis ===
+__device__ float lanczosW(float x){
+  if(fabsf(x) >= 4.5f) return 0.0f;
+  float px = 3.14159265f*x;
+  float sx = (fabsf(px) < 1e-7f) ? 1.0f : sinf(px)/px;
+  float qx = px/4.5f;
+  float tx = (fabsf(qx) < 1e-7f) ? 1.0f : sinf(qx)/qx;
+  return sx*tx;
+}
+
+// Lanczos Simulate (grid->detector), zero-OOB
+cuFunc(reflSimulateKernelLanczos, (Real* input, Real* output,
+                             float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float hx = (c - cuda_column/2.0f) * a;
+  float hy = (r - cuda_row/2.0f) * a;
+  float s = sqrtf(1.0f + hx*hx + hy*hy);
+
+  float Qx = (cos_t*hx + sin_t) / s - sin_t;
+  float Qy = hy / s;
+
+  float mc = Qx / a + cuda_column/2.0f;
+  float mr = Qy / a + cuda_row/2.0f;
+
+  int r0 = (int)ceilf(mr - 4.5f), c0 = (int)ceilf(mc - 4.5f);
+  if(r0 < 0 || r0+8 >= cuda_row || c0 < 0 || c0+8 >= cuda_column){
+    output[index] = 0;
+    return;
+  }
+  float wr[9], wc[9];
+  for(int j = 0; j < 9; j++){
+    wr[j] = lanczosW(mr - (float)(r0+j));
+    wc[j] = lanczosW(mc - (float)(c0+j));
+  }
+  float sum = 0;
+  for(int j = 0; j < 9; j++)
+    for(int k = 0; k < 9; k++)
+      sum += wr[j]*wc[k]*input[(r0+j)*cuda_column + c0+k];
+  output[index] = sum;
+})
+
+// Lanczos Correct (detector->grid), zero-OOB + beamstop
+cuFunc(reflCorrectKernelLanczos, (Real* input, Real* output, Real* beamstop,
+                            float sin_t, float cos_t, float a),
+       (input, output, beamstop, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float Qx = (c - cuda_column/2.0f) * a;
+  float Qy = (r - cuda_row/2.0f) * a;
+
+  // Fixed-point inversion of the Ewald tilt mapping
+  float hx = Qx / cos_t, hy = Qy;
+  float s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+  s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+  s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+
+  float mc = hx / a + cuda_column/2.0f;
+  float mr = hy / a + cuda_row/2.0f;
+
+  int r0 = (int)ceilf(mr - 4.5f), c0 = (int)ceilf(mc - 4.5f);
+  if(r0 < 0 || r0+8 >= cuda_row || c0 < 0 || c0+8 >= cuda_column){
+    output[index] = 0;
+    beamstop[index] = 1;
+    return;
+  }
+  float wr[9], wc[9];
+  for(int j = 0; j < 9; j++){
+    wr[j] = lanczosW(mr - (float)(r0+j));
+    wc[j] = lanczosW(mc - (float)(c0+j));
+  }
+  float sum = 0;
+  for(int j = 0; j < 9; j++)
+    for(int k = 0; k < 9; k++)
+      sum += wr[j]*wc[k]*input[(r0+j)*cuda_column + c0+k];
+  output[index] = sum;
+})
+
+// Lanczos Sine Correct (detector->grid), Newton solve, x-only interpolation
+cuFunc(reflCorrectSineKernelLanczos, (Real* input, Real* output, Real* beamstop,
+                                float sin_t, float cos_t, float a),
+       (input, output, beamstop, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float target = (c - cuda_column/2.0f) * a;
+  float v = (r - cuda_row/2.0f) * a;
+
+  // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
+  float u = target / cos_t;
+  float w = sqrtf(1.0f - u*u - v*v);
+  if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
+  float f = cos_t*u + sin_t*(1.0f-w) - target;
+  float fp = cos_t + sin_t*u/w;
+  u -= f/fp;
+  w = sqrtf(1.0f - u*u - v*v);
+  if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
+  f = cos_t*u + sin_t*(1.0f-w) - target;
+  fp = cos_t + sin_t*u/w;
+  u -= f/fp;
+
+  float mc = u/a + cuda_column/2.0f;
+  int c0 = (int)ceilf(mc - 4.5f);
+  if(c0 < 0 || c0+8 >= cuda_column){
+    output[index] = 0;
+    beamstop[index] = 1;
+    return;
+  }
+  float wc[9];
+  for(int k = 0; k < 9; k++) wc[k] = lanczosW(mc - (float)(c0+k));
+  float sum = 0;
+  for(int k = 0; k < 9; k++) sum += wc[k]*input[r*cuda_column + c0+k];
+  output[index] = sum;
+})
+
+// Lanczos Sine Simulate (grid->detector), explicit mapping, x-only interpolation
+cuFunc(reflSimulateSineKernelLanczos, (Real* input, Real* output,
+                                 float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float u = (c - cuda_column/2.0f) * a;
+  float v = (r - cuda_row/2.0f) * a;
+  float w2 = 1.0f - u*u - v*v;
+  if(w2 <= 0.0f){ output[index] = 0; return; }
+  float w = sqrtf(w2);
+
+  // Grid position: x_grid = (cos_t*u + sin_t*(1-w)) / a
+  float mc = (cos_t*u + sin_t*(1.0f-w)) / a + cuda_column/2.0f;
+
+  int c0 = (int)ceilf(mc - 4.5f);
+  if(c0 < 0 || c0+8 >= cuda_column){
+    output[index] = 0;
+    return;
+  }
+  float wc[9];
+  for(int k = 0; k < 9; k++) wc[k] = lanczosW(mc - (float)(c0+k));
+  float sum = 0;
+  for(int k = 0; k < 9; k++) sum += wc[k]*input[r*cuda_column + c0+k];
+  output[index] = sum;
+})
+
+// Lanczos Aniso Simulate (grid->detector), a_grid = a*cos_t, periodic wrap
+cuFunc(reflSimulateAnisoKernelLanczos, (Real* input, Real* output,
+                             float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float hx = (c - cuda_column/2.0f) * a;
+  float hy = (r - cuda_row/2.0f) * a;
+  float s = sqrtf(1.0f + hx*hx + hy*hy);
+
+  float Qx = (cos_t*hx + sin_t) / s - sin_t;
+  float Qy = hy / s;
+
+  float a_grid = a * cos_t;
+  float mc = Qx / a_grid + cuda_column/2.0f;
+  float mr = Qy / a + cuda_row/2.0f;
+
+  int r0 = (int)ceilf(mr - 4.5f), c0 = (int)ceilf(mc - 4.5f);
+  int rw[9], cw[9];
+  for(int j = 0; j < 9; j++){
+    rw[j] = ((r0 + j) % cuda_row + cuda_row) % cuda_row;
+    cw[j] = ((c0 + j) % cuda_column + cuda_column) % cuda_column;
+  }
+  float wr[9], wc[9];
+  for(int j = 0; j < 9; j++){
+    wr[j] = lanczosW(mr - (float)(r0+j));
+    wc[j] = lanczosW(mc - (float)(c0+j));
+  }
+  float sum = 0;
+  for(int j = 0; j < 9; j++)
+    for(int k = 0; k < 9; k++)
+      sum += wr[j]*wc[k]*input[rw[j]*cuda_column + cw[k]];
+  output[index] = sum;
+})
+
+// Lanczos Aniso Correct (detector->grid), a_grid Q-mapping, periodic wrap
+cuFunc(reflCorrectAnisoKernelLanczos, (Real* input, Real* output,
+                            float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float a_grid = a * cos_t;
+  float Qx = (c - cuda_column/2.0f) * a_grid;
+  float Qy = (r - cuda_row/2.0f) * a;
+
+  // Fixed-point inversion: hx = ((Qx+sin_t)*s - sin_t)/cos_t, hy = Qy*s
+  float hx = Qx / cos_t, hy = Qy;
+  float s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+  s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+  s = sqrtf(1.0f + hx*hx + hy*hy);
+  hx = ((Qx + sin_t) * s - sin_t) / cos_t;
+  hy = Qy * s;
+
+  float mc = hx / a + cuda_column/2.0f;
+  float mr = hy / a + cuda_row/2.0f;
+
+  int r0 = (int)ceilf(mr - 4.5f), c0 = (int)ceilf(mc - 4.5f);
+  int rw[9], cw[9];
+  for(int j = 0; j < 9; j++){
+    rw[j] = ((r0 + j) % cuda_row + cuda_row) % cuda_row;
+    cw[j] = ((c0 + j) % cuda_column + cuda_column) % cuda_column;
+  }
+  float wr[9], wc[9];
+  for(int j = 0; j < 9; j++){
+    wr[j] = lanczosW(mr - (float)(r0+j));
+    wc[j] = lanczosW(mc - (float)(c0+j));
+  }
+  float sum = 0;
+  for(int j = 0; j < 9; j++)
+    for(int k = 0; k < 9; k++)
+      sum += wr[j]*wc[k]*input[rw[j]*cuda_column + cw[k]];
+  output[index] = sum;
+})
+
+// Lanczos Aniso Sine Correct (detector->grid), Newton solve with a_grid, periodic wrap in x
+cuFunc(reflCorrectSineAnisoKernelLanczos, (Real* input, Real* output,
+                                float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float a_grid = a * cos_t;
+  float target = (c - cuda_column/2.0f) * a_grid;
+  float v = (r - cuda_row/2.0f) * a;
+
+  // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
+  float u = target / cos_t;
+  float w = sqrtf(1.0f - u*u - v*v);
+  if(w < 1e-6f){ output[index] = 0; return; }
+  float f = cos_t*u + sin_t*(1.0f-w) - target;
+  float fp = cos_t + sin_t*u/w;
+  u -= f/fp;
+  w = sqrtf(1.0f - u*u - v*v);
+  if(w < 1e-6f){ output[index] = 0; return; }
+  f = cos_t*u + sin_t*(1.0f-w) - target;
+  fp = cos_t + sin_t*u/w;
+  u -= f/fp;
+
+  float mc = u/a + cuda_column/2.0f;
+  int c0 = (int)ceilf(mc - 4.5f);
+
+  // Periodic wrap in x only (row passthrough for sine lens)
+  int cw[9];
+  for(int j = 0; j < 9; j++)
+    cw[j] = ((c0 + j) % cuda_column + cuda_column) % cuda_column;
+
+  float wc[9];
+  for(int k = 0; k < 9; k++) wc[k] = lanczosW(mc - (float)(c0+k));
+
+  float sum = 0;
+  for(int k = 0; k < 9; k++) sum += wc[k]*input[r*cuda_column + cw[k]];
+  output[index] = sum;
+})
+
+// Lanczos Aniso Sine Simulate (grid->detector), explicit mapping with a_grid, periodic wrap in x
+cuFunc(reflSimulateSineAnisoKernelLanczos, (Real* input, Real* output,
+                                 float sin_t, float cos_t, float a),
+       (input, output, sin_t, cos_t, a), {
+  int index = blockIdx.x*blockDim.x+threadIdx.x;
+  if(index >= cuda_row*cuda_column) return;
+  int r = index / cuda_column;
+  int c = index % cuda_column;
+
+  float u = (c - cuda_column/2.0f) * a;
+  float v = (r - cuda_row/2.0f) * a;
+  float w2 = 1.0f - u*u - v*v;
+  if(w2 <= 0.0f){ output[index] = 0; return; }
+  float w = sqrtf(w2);
+
+  float a_grid = a * cos_t;
+  float mc = (cos_t*u + sin_t*(1.0f-w)) / a_grid + cuda_column/2.0f;
+
+  int c0 = (int)ceilf(mc - 4.5f);
+
+  // Periodic wrap in x only
+  int cw[9];
+  for(int j = 0; j < 9; j++)
+    cw[j] = ((c0 + j) % cuda_column + cuda_column) % cuda_column;
+
+  float wc[9];
+  for(int k = 0; k < 9; k++) wc[k] = lanczosW(mc - (float)(c0+k));
+
+  float sum = 0;
+  for(int k = 0; k < 9; k++) sum += wc[k]*input[r*cuda_column + cw[k]];
+  output[index] = sum;
+})
+
 // === Ewald sphere curvature correction (no tilt) ===
 // correctToRegular: detector (curved) -> regular grid, with s^2 Jacobian weight
 cuFunc(ewaldCorrectKernel, (Real* input, Real* output, Real* beamstop, float a, float centerPx, float centerPy), (input, output, beamstop, a, centerPx, centerPy), {

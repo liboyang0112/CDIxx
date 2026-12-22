@@ -12,8 +12,16 @@ extern void reflCorrectSineAnisoKernel(Real* input, Real* output, float sin_t, f
 extern void reflSimulateSineAnisoKernel(Real* input, Real* output, float sin_t, float cos_t, float a);
 extern void ewaldCorrectKernel(Real* input, Real* output, Real* beamstop, float a, float centerPx, float centerPy);
 extern void ewaldSimulateKernel(Real* input, Real* output, float a, float centerPx, float centerPy);
+extern void reflSimulateKernelLanczos(Real* input, Real* output, float sin_t, float cos_t, float a);
+extern void reflCorrectKernelLanczos(Real* input, Real* output, Real* beamstop, float sin_t, float cos_t, float a);
+extern void reflCorrectSineKernelLanczos(Real* input, Real* output, Real* beamstop, float sin_t, float cos_t, float a);
+extern void reflSimulateSineKernelLanczos(Real* input, Real* output, float sin_t, float cos_t, float a);
+extern void reflSimulateAnisoKernelLanczos(Real* input, Real* output, float sin_t, float cos_t, float a);
+extern void reflCorrectAnisoKernelLanczos(Real* input, Real* output, float sin_t, float cos_t, float a);
+extern void reflCorrectSineAnisoKernelLanczos(Real* input, Real* output, float sin_t, float cos_t, float a);
+extern void reflSimulateSineAnisoKernelLanczos(Real* input, Real* output, float sin_t, float cos_t, float a);
 
-void reflCorrectToRegular(Real* tilted, Real* regular, Real** beamstop, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens, int aniso){
+void reflCorrectToRegular(Real* tilted, Real* regular, Real** beamstop, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens, int aniso, int lanczos){
   Real tiltRad = tiltDeg * M_PI / 180.0;
   resize_cuda_image(row, column);
   if(!aniso && !(*beamstop)){
@@ -24,31 +32,43 @@ void reflCorrectToRegular(Real* tilted, Real* regular, Real** beamstop, Real til
     myFree(h_ones);
   }
   if(useSineLens){
-    if(aniso)
-      reflCorrectSineAnisoKernel(tilted, regular, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
-    else
-      reflCorrectSineKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    if(aniso){
+      if(lanczos) reflCorrectSineAnisoKernelLanczos(tilted, regular, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+      else reflCorrectSineAnisoKernel(tilted, regular, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    } else {
+      if(lanczos) reflCorrectSineKernelLanczos(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+      else reflCorrectSineKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    }
   } else {
-    if(aniso)
-      reflCorrectAnisoKernel(tilted, regular, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
-    else
-      reflCorrectKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    if(aniso){
+      if(lanczos) reflCorrectAnisoKernelLanczos(tilted, regular, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+      else reflCorrectAnisoKernel(tilted, regular, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    } else {
+      if(lanczos) reflCorrectKernelLanczos(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+      else reflCorrectKernel(tilted, regular, *beamstop, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    }
   }
 }
 
-void reflSimulateTilted(Real* regular, Real* tilted, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens, int aniso){
+void reflSimulateTilted(Real* regular, Real* tilted, Real tiltDeg, Real distance, Real pixelSize, int row, int column, int useSineLens, int aniso, int lanczos){
   Real tiltRad = tiltDeg * M_PI / 180.0;
   resize_cuda_image(row, column);
   if(useSineLens){
-    if(aniso)
-      reflSimulateSineAnisoKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
-    else
-      reflSimulateSineKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    if(aniso){
+      if(lanczos) reflSimulateSineAnisoKernelLanczos(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+      else reflSimulateSineAnisoKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    } else {
+      if(lanczos) reflSimulateSineKernelLanczos(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+      else reflSimulateSineKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), (float)(pixelSize/distance));
+    }
   } else {
-    if(aniso)
-      reflSimulateAnisoKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
-    else
-      reflSimulateKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    if(aniso){
+      if(lanczos) reflSimulateAnisoKernelLanczos(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+      else reflSimulateAnisoKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    } else {
+      if(lanczos) reflSimulateKernelLanczos(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+      else reflSimulateKernel(regular, tilted, sinf(tiltRad), cosf(tiltRad), pixelSize/distance);
+    }
   }
 }
 

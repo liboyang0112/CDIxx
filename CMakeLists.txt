@@ -353,3 +353,14 @@ if(compileVTK)
       endforeach( sourcefile ${APP_SOURCES} )
       target_link_libraries(testVtk_run WriteVTI_cc)
     endif()
+
+# Install repo-root-relative compile_commands.json for portable remote vim/clangd parsing
+add_custom_target(compile_commands_relative ALL
+  COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/script/rel_compile_commands.py
+          ${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json
+          ${CMAKE_SOURCE_DIR}
+          ${CMAKE_CURRENT_BINARY_DIR}
+          ${CMAKE_SOURCE_DIR}/compile_commands.json
+  BYPRODUCTS ${CMAKE_SOURCE_DIR}/compile_commands.json
+  COMMENT "Installing relative-path compile_commands.json at repo root"
+  VERBATIM)

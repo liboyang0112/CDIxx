@@ -85,9 +85,9 @@ class stripedptycho : public readConfig{
     // The two beams are set DIRECTLY by their frequency-domain positions (the signed k-space /
     // FFT bin offsets you read off the diffraction pattern), not by tilt angles:
     //   fx_i = bin_i / (resolution*column)  [cycles/um],   kx_i = 2*pi*fx_i.
-    Real bin1 = 100.0;            // beam 1 signed frequency-bin position (k-space)
-    Real bin2 = -100.0;           // beam 2 signed frequency-bin position (k-space)
-    Real ampRatio = 0.7;          // beam 2 / beam 1 amplitude ratio
+    Real bin1 = 20.0;            // beam 1 signed frequency-bin position (k-space)
+    Real bin2 = -20.0;           // beam 2 signed frequency-bin position (k-space)
+    Real ampRatio = 1.;          // beam 2 / beam 1 amplitude ratio
     Real delayPhase0 = 0.0;       // initial delay phase (rad)
     int nDelay = 8;               // number of delay steps
 
@@ -486,7 +486,7 @@ class stripedptycho : public readConfig{
           applyModAccurateSub(esw, patterns[s], beamstop, norm, norm);   // constrain to pattern s
           myIFFT(esw, esw);  // back to object plane for updateObject
           
-          updateObject(objectWave, pupilpatternWave_t, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax, .objectStepsize = 0.1});
+          updateObject(objectWave, pupilpatternWave_t, esw, UpdateParams{.alpha = (Real)alpha, .beta = (Real)beta, .sigma = (Real)sigma, .mod2maxProbe = probeMax});
         }
         if(computeResidual){
           fmt::println("iter {}: residual = {:.6e}", iter, err_sum / nDelay);
@@ -494,9 +494,9 @@ class stripedptycho : public readConfig{
         
         // ---- object regularization (once per outer iteration, same as ssptycho) ----
         if(iter < 1000){
-          FISTA_step(objectWave, objectWave, 0.2*sqrt(I2), NULL);
-        }else{
           FISTA_step(objectWave, objectWave, 0.05*sqrt(I2), NULL);
+        }else{
+          FISTA_step(objectWave, objectWave, 0.02*sqrt(I2), NULL);
         }
         // ---- mPIE momentum update (ssptycho :440-450) ----
         if(mPIE > iter){
