@@ -568,8 +568,8 @@ class ptycho : public ReconJob{
       if(saveVideoEveryIter){
         vidhandle_O = plt_O.initVideo("recon_object.mp4",24, 1, online);
         plt_O.toVideo = -1;
-        vidhandle_pupil = plt.initVideo("recon_pupil.mp4",24, 0, online);
-        vidhandle_probe = plt.initVideo("recon_probe.mp4",24, 0, online);
+        vidhandle_pupil = plt.initVideo("recon_pupil.mp4",24);
+        vidhandle_probe = plt.initVideo("recon_probe.mp4",24);
         plt.toVideo = -1;
       }
       myDMalloc(int, iterOrder, nscan);
