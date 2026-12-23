@@ -189,13 +189,12 @@ document.getElementById("prepare")?.addEventListener('click', async () => {
         const path = repo + workpath + "/";
         const dsPath = path + datasetName + "/";
 
-        // Process pattern + gratings with shared alignment
-        const cmd = `./runProcessSSPtycho.sh ${dsPath} ${bkg} ${pattern} ${gratings} ${nmerge} ${outputName} ${shiftx} ${shifty}`;
-        const resp = await fetch(url_cmd, { method: 'POST', body: cmd });
-        const data = await resp.text();
-
-        document.getElementById('preparelog').innerText = data;
+        // Process pattern + gratings with shared alignment — tracked job on the server
+        const st = await runPreprocessJob('process_ssptycho',
+            [dsPath, bkg, pattern, gratings, nmerge, outputName, shiftx, shifty]);
+        document.getElementById('preparelog').innerText = st.logContent || '';
         clearLoading('prepare');
+        if (st.status !== 'done') throw new Error(st.status === 'cancelled' ? 'job cancelled' : ('job ' + st.status));
         displayDiagnosticImages(outputName);
         showNotification('Data preparation completed', 'success');
     } catch (error) {
@@ -314,11 +313,9 @@ document.getElementById("runSSPtychoBtn")?.addEventListener('click', async () =>
         try {
             stopPolling();
             document.getElementById('streamStatus').style.background = '#f44336';
-            const killCmd = `pkill -f "ssptycho_run" 2>/dev/null; true`;
-            const response = await fetch(url_cmd, { method: 'POST', body: killCmd });
-            if (response.ok) {
-                showNotification('Reconstruction terminated', 'success');
-            }
+            const res = await fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', workdir: repo + workpath, type: 'ssptycho' }) });
+            if (!res.ok) throw new Error('cancel failed');
+            showNotification('Termination requested — job stops at next iteration', 'success');
         } catch (err) {
             showNotification('Termination error (process may have already finished)', 'warning');
         } finally {
@@ -340,12 +337,14 @@ document.getElementById("runSSPtychoBtn")?.addEventListener('click', async () =>
     btn.innerHTML = '<i class="layui-icon layui-icon-close"></i> Terminate Reconstruction';
     btn.className = 'layui-btn layui-btn-warm';
 
-    fetch('api_run.php', { method: 'POST', body: `./runSSPtycho.sh ${path}` })
-        .then(resp => resp.json())
+    fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job: 'ssptycho', workpath: path }) })
+        .then(async resp => {
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+            return data;
+        })
         .then(data => {
-            if (data.output) {
-                document.getElementById('ssptycholog').innerText = data.output;
-            }
+            document.getElementById('ssptycholog').innerText = `Job #${data.id} queued on recon server`;
             startPolling(repo + workpath, 'ssptycho', 'ssptycholog', onReconstructionComplete);
         })
         .catch(err => {

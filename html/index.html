@@ -4,13 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
-    <link rel="icon" type="image/png" href="logo.png">
-    <title>Atto CDI - Layui Interface</title>
+    <link rel="icon" type="image/png" href="logo.png?v=20261222">
+    <title>Monochromatization & CDI — Atto CDI</title>
     <link rel="stylesheet" href="/layui/dist/css/layui.css">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261229">
 </head>
 <body>
     <div class="main-container">
+        <a href="../" class="home-link">
+            <i class="layui-icon layui-icon-return"></i> Portal
+        </a>
         <a href="web.pdf" class="help-link">
             <i class="layui-icon layui-icon-help"></i> HELP!
         </a>
@@ -24,7 +27,8 @@
             <div class="layui-col-md12">
                 <div class="layui-form">
                     
-                    <!-- Working Folder Section -->
+                    <!-- Process Experimental Data -->
+<!-- Working Folder Section -->
                     <div class="layui-form-item">
                         <label class="layui-form-label">Working Folder</label>
                         <div class="layui-input-inline" style="width: 250px;">
@@ -68,7 +72,7 @@
                     </div>
                     
                     <!-- Experiment Note Section -->
-                    <div class="section-title">Experiment Notes</div>
+                    <div class="subsection-title">Experiment Notes</div>
                     <div class="layui-form-item layui-form-text">
                         <div class="layui-input-block">
                             <textarea id="note" placeholder="After selecting working folder, you can edit file here" class="layui-textarea" rows="6"></textarea>
@@ -86,9 +90,9 @@
                         <i class="layui-icon layui-icon-dialogue" style="font-size: 16px; margin-right: 5px;"></i>
                         Attention: File name starts with letters and only contains letters, numbers, "_" and one "." for extensions.
                     </div>
-                    
+                    <div class="section-title">Process Experimental Data</div>
                     <!-- File Upload Section -->
-                    <div class="section-title">File Upload</div>
+                    <div class="subsection-title">File Upload</div>
                     <div class="file-upload-container">
                         <span>Upload background:</span>
                         <div class="layui-input-inline" style="width: 220px;">
@@ -142,7 +146,7 @@
                     </div>
                     
                     <!-- Data Set Configuration -->
-                    <div class="section-title">Data Set Configuration</div>
+                    <div class="subsection-title">Data Set Configuration</div>
                     <div class="data-set-section" data-title="Data Set 1">
                         <div class="layui-form-item">
                             <label class="layui-form-label">Background</label>
@@ -233,7 +237,7 @@
                     </div>
                     
                     <!-- Process Image Results -->
-                    <div class="section-title">Process Image Results</div>
+                    <div class="subsection-title">Process Image Results</div>
                     <div class="image-container">
                         <img id="proc_bit" width="240" alt="Thresholded difference (bit)">
                         <img id="proc_merged" width="240" alt="Merged log image">
@@ -246,7 +250,17 @@
                     </div>
                     
                     <!-- Monochromatization Section -->
-                    <div class="section-title">Monochromatization Configuration</div>
+                    <!-- Prepare Log -->
+                    <div class="layui-collapse" lay-filter="log-collapse">
+                        <div class="layui-colla-item">
+                            <h2 class="layui-colla-title">Prepare Log</h2>
+                            <div class="layui-colla-content">
+                                <div class="log-container" id="preparelog">No log available</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="section-title">Monochromatization</div>
                     <div class="config-section">
                         <div class="config-layout">
                             <div class="config-textarea">
@@ -271,7 +285,7 @@
                     </div>
                     
                     <!-- Monochromatization Results -->
-                    <div class="section-title">Monochromatization Results</div>
+                    <div class="subsection-title">Monochromatization Results</div>
                     <div class="image-container">
                         <img id="logimg" width="220" alt="Monochromatization input">
                         <img id="solved" width="220" alt="Solved monochromatic pattern">
@@ -282,7 +296,17 @@
                     </div>
                     
                     <!-- CDI Reconstruction Section -->
-                    <div class="section-title">CDI Reconstruction Configuration</div>
+                    <!-- Monochromatization Log -->
+                    <div class="layui-collapse" lay-filter="log-collapse">
+                        <div class="layui-colla-item">
+                            <h2 class="layui-colla-title">Monochromatization Log</h2>
+                            <div class="layui-colla-content">
+                                <div class="log-container" id="monolog">No log available</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="section-title">CDI Reconstruction</div>
                     <div class="config-section">
                         <div class="config-layout">
                             <div class="config-textarea">
@@ -310,7 +334,7 @@
                     </div>
                     
                     <!-- CDI Results -->
-                    <div class="section-title">CDI Reconstruction Results</div>
+                    <div class="subsection-title">CDI Reconstruction Results</div>
                     <div class="image-container">
                         <img id="recon_input" width="240" alt="CDI input">
                         <img id="recon" width="240" alt="CDI reconstruction intensity">
@@ -321,7 +345,7 @@
                     </div>
                     
                     <!-- Live Stream + Log (side-by-side) -->
-                    <div class="section-title">Live Reconstruction</div>
+                    <div class="subsection-title">Live Reconstruction</div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 10px 0; aspect-ratio: 2/1;">
                         <div style="display: flex; flex-direction: column; overflow: hidden; background: #000; border-radius: 10px; min-height: 0;">
                             <div class="live-stream-header" style="padding: 8px 12px; background: rgba(255,255,255,0.1); flex-shrink: 0;">
@@ -336,22 +360,7 @@
                         <div class="log-container" id="cdilog" style="overflow-y: auto; max-height: none; margin: 0; border-radius: 6px; min-height: 0;">No log available</div>
                     </div>
 
-                    <!-- Other Logs -->
-                    <div class="section-title">Processing Logs</div>
-                    <div class="layui-collapse" lay-filter="log-collapse" lay-accordion>
-                        <div class="layui-colla-item">
-                            <h2 class="layui-colla-title">Prepare Log</h2>
-                            <div class="layui-colla-content">
-                                <div class="log-container" id="preparelog">No log available</div>
-                            </div>
-                        </div>
-                        <div class="layui-colla-item">
-                            <h2 class="layui-colla-title">Monochromatization Log</h2>
-                            <div class="layui-colla-content">
-                                <div class="log-container" id="monolog">No log available</div>
-                            </div>
-                        </div>
-                    </div>
+
                     
                     <div class="footer-note">
                         <p>Atto CDI Processing System &copy; 2026 | Version 2.1.0</p>
@@ -395,7 +404,7 @@
     </div>
     
     <script src="/layui/dist/layui.js"></script>
-    <script src="main.js"></script>
+    <script src="main.js?v=20261230"></script>
     <script src="index.js"></script>
 </body>
 </html>

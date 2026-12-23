@@ -1,9 +1,9 @@
 #include "propagator.hpp"
-#include "readConfig.hpp"
+#include "reconJob.hpp"
 #include "format.hpp"
 #include <string>
 
-class CDI : public readConfig{
+class CDI : public ReconJob{
   public:
     CDI(const char* configfile);
     Real* patternData = 0;
@@ -33,6 +33,11 @@ class CDI : public readConfig{
     void initSupport();
     complexFormat* phaseRetrieve();
     void saveState();
+    bool loadState() override;
+    void readData() override { readFiles(); }
+    void initData() override;
+    void iterate() override;
+    void saveResults() override;
 };
 void applyESWSupport(complexFormat* ESW, complexFormat* ISW, complexFormat* ESWP);
 void initESW(complexFormat* ESW, Real* mod, complexFormat* amp);

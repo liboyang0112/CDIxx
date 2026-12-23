@@ -35,13 +35,14 @@ int cuPlotter::initVideo(const char* filename, int fps, bool preview, bool onlin
   auto strfname = prefix + std::string(filename);
   const char* sockPath = NULL;
   std::string sockStr;
-  if(online){
+  bool on = online || getenv("CDIXX_ONLINE") != NULL; // env-forced for server jobs: stream, no preview window
+  if(on){
     const char* sockEnv = getenv("LIVE_STREAM_SOCK");
     sockStr = sockEnv ? sockEnv : "cdixx_stream.sock";
     sockPath = sockStr.c_str();
   }
   videoWriterVec[handle] = createVideo(strfname.c_str(), rows, cols, fps, sockPath);
-  if(preview && !online) {
+  if(preview && !on) {
     videoPreview[handle] = createPreview(filename, rows, cols);
   }
   toVideo = handle;
@@ -56,6 +57,8 @@ void cuPlotter::saveVideo(int handle){
     stopEncThread();
   }
   ::saveVideo(videoWriterVec[handle]);
+  videoWriterVec[handle] = 0; // free the slot for reuse
+  if(toVideo == handle) toVideo = -1;
 }
 bool ensureDirExists(const std::string& path) {
     if (!path.empty()) {
@@ -116,6 +119,11 @@ void cuPlotter::freeMem(){
     cv_complex_data = 0;
   }
   if(cuCache_data) { memMngr.returnCache(cuCache_data); cuCache_data = 0; }
+}
+void cuPlotter::resetAlloc(){
+  for(int i = 0; i < 100; i++) if(videoWriterVec[i]) saveVideo(i); // finalize unsaved writers
+  freeMem();
+  max_pixels = 0; // next plot reallocates
 }
 
 void cuPlotter::plotData(Real* cudaData, mode m, bool isFrequency, Real decay, const char* label, bool islog, bool isFlip, bool isColor, const char* caption){
@@ -255,4 +263,3 @@ cuPlotter::~cuPlotter(){
   pthread_cond_destroy(&enc_cond);
   pthread_cond_destroy(&done_cond);
 }
-

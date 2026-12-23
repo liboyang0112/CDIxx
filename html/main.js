@@ -1,5 +1,23 @@
 // ==================== Configuration ====================
 const url_cmd = "runcommand.php";
+const url_jobs = "api_jobs.php";
+
+// Preprocessing via the job server: submit a script job, poll until finished, return {status, logContent, ...}.
+async function runPreprocessJob(job, args) {
+    const resp = await fetch(url_jobs, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job, args })
+    });
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(j.error || ('HTTP ' + resp.status));
+    for (let t = 0; t < 900; t++) { // up to ~15 min
+        await new Promise(r => setTimeout(r, 1000));
+        const st = await (await fetch(url_jobs + '?id=' + j.id)).json();
+        if (st.status === 'done' || st.status === 'failed' || st.status === 'cancelled') return st;
+    }
+    throw new Error('preprocess job timed out');
+}
 const _pageName = window.location.pathname.split('/').pop().replace('.html', '');
 const _repoMap = { 'index': 'images/CDI/', 'ssptycho': 'images/ssptycho/', 'ptycho': 'images/ptycho/', 'multi_ptycho': 'images/multi_ptycho/' };
 const repo = _repoMap[_pageName] || 'images/CDI/';
@@ -522,7 +540,7 @@ function startPolling(workdir, type, logElId, onComplete) {
     const startTime = Date.now();
     const doPoll = async () => {
         try {
-            const resp = await fetch(`api_status.php?workdir=${encodeURIComponent(workdir)}&type=${type}&_t=${Date.now()}`);
+            const resp = await fetch(`api_jobs.php?workdir=${encodeURIComponent(workdir)}&type=${type}&_t=${Date.now()}`);
             if (!resp.ok) return;
             const data = await resp.json();
             if (data.error) return;
@@ -1093,4 +1111,48 @@ document.addEventListener('DOMContentLoaded', function() {
     if (rotate180Btn) rotate180Btn.addEventListener('click', () => transposeImage());
     if (flipBtn) flipBtn.addEventListener('click', () => flipImage());
     if (resetBtn) resetBtn.addEventListener('click', () => resetImage());
+});
+
+// ===== Section fold/expand =====
+document.addEventListener('DOMContentLoaded', () => {
+    const titles = [...document.querySelectorAll('.section-title')];
+    if (!titles.length) return;
+
+    function sectionChildren(t) {
+        const els = [];
+        let el = t.nextElementSibling;
+        while (el && !el.classList.contains('section-title')) { els.push(el); el = el.nextElementSibling; }
+        return els;
+    }
+    function setSection(t, fold) {
+        sectionChildren(t).forEach((el) => {
+            if (fold) {
+                if (!el.hasAttribute('data-fold-display')) el.dataset.foldDisplay = el.style.display || '';
+                el.style.display = 'none';
+            } else {
+                el.style.display = el.dataset.foldDisplay || '';
+                delete el.dataset.foldDisplay;
+            }
+        });
+    }
+    function setChevron(t, folded) {
+        const c = t.querySelector('.section-chevron');
+        if (c) c.className = 'layui-icon section-chevron ' + (folded ? 'layui-icon-triangle-r' : 'layui-icon-triangle-d');
+    }
+
+    titles.forEach((t) => {
+        const chevron = document.createElement('i');
+        chevron.className = 'layui-icon layui-icon-triangle-d section-chevron';
+        t.title = 'Click to fold/expand this section';
+        t.addEventListener('click', () => {
+            const folded = !t.classList.contains('section-collapsed');
+            t.classList.toggle('section-collapsed', folded);
+            setSection(t, folded);
+            setChevron(t, folded);
+        });
+        t.appendChild(chevron);
+        setSection(t, true);
+        t.classList.add('section-collapsed');
+        setChevron(t, true);
+    });
 });

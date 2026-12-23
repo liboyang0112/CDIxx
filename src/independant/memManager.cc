@@ -79,5 +79,29 @@ void memManager::returnCache(void* mem){
   nele++;
 }
 
+// Return every still-leased block to the pool (server reuse between jobs).
+void memManager::retrieveAll(){
+  for(auto it = rentBook.begin(); it != rentBook.end(); ){
+    void* ptr = it->first;
+    size_t sz = it->second;
+    it = rentBook.erase(it);
+    auto &nele = count[sz];
+    auto &maxele = maxcount[sz];
+    auto &vec = pool[sz];
+    if(nele == maxele) { maxele++; vec.push_back(ptr); }
+    else { vec[nele] = ptr; }
+    nele++;
+  }
+}
+
+// Free every block (leased + cached) outright — idle VRAM release.
+void memManager::freeAll(){
+  for(auto& kv : rentBook) c_free(kv.first);
+  rentBook.clear();
+  for(auto& kv : pool){ for(void* p : kv.second) c_free(p); }
+  pool.clear(); count.clear(); maxcount.clear();
+}
+
 void ccMemManager::c_malloc(void* &ptr, size_t sz){ ptr = malloc(sz); }
+void ccMemManager::c_free(void* ptr){ free(ptr); }
 void ccMemManager::c_memset(void* &ptr, size_t sz){ memset(ptr, 0, sz); }

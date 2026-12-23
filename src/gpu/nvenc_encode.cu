@@ -36,6 +36,7 @@ struct NvencCtx {
   int frame_us;
   int inBuf;
   uint8_t* d_in[NUM_IN_BUF];
+  NV_ENC_REGISTERED_PTR reg[NUM_IN_BUF];
   NV_ENC_INPUT_PTR d_inp[NUM_IN_BUF];
   NV_ENC_OUTPUT_PTR d_out[NUM_OUT_BUF];
 };
@@ -63,7 +64,8 @@ void* nvencCreate(int width, int height, int fps) {
   cuInit(0);
   cuCtxGetCurrent(&ctx->cuCtx);
   if (!ctx->cuCtx) {
-    CUdevice dev; cuDeviceGet(&dev, 0);
+    int d = 0; cudaGetDevice(&d); // runtime's current device (honors server selection / CUDA_VISIBLE_DEVICES)
+    CUdevice dev; cuDeviceGet(&dev, d);
     cuCtxCreate(&ctx->cuCtx, 0, 0, dev);
   }
 
@@ -126,6 +128,7 @@ void* nvencCreate(int width, int height, int fps) {
     rr.bufferUsage = NV_ENC_INPUT_IMAGE;
     ctx->nvenc.nvEncRegisterResource(ctx->encoder, &rr);
     nvencCheck(NV_ENC_SUCCESS, "RegisterResource", ctx);
+    ctx->reg[i] = rr.registeredResource;
     NV_ENC_MAP_INPUT_RESOURCE mr = {};
     mr.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
     mr.registeredResource = rr.registeredResource;
@@ -204,8 +207,10 @@ int nvencEncode(void* handle, const uint8_t* d_rgb, uint8_t* dest, uint32_t* out
 void nvencDestroy(void* handle) {
   NvencCtx* ctx = (NvencCtx*)handle;
   if (!ctx) return;
-  for (int i = 0; i < NUM_IN_BUF; i++)
+  for (int i = 0; i < NUM_IN_BUF; i++) {
     ctx->nvenc.nvEncUnmapInputResource(ctx->encoder, ctx->d_inp[i]);
+    ctx->nvenc.nvEncUnregisterResource(ctx->encoder, ctx->reg[i]);
+  }
   for (int i = 0; i < NUM_OUT_BUF; i++)
     ctx->nvenc.nvEncDestroyBitstreamBuffer(ctx->encoder, ctx->d_out[i]);
   for (int i = 0; i < NUM_IN_BUF; i++)

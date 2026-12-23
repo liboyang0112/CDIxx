@@ -65,6 +65,20 @@ void initCub(){
   initStore(findSumComplex);
   initStore(findMaxIdx);
 }
+
+// Drop cached CUB temp storage without returning it — the pool may already be freed
+// (idle VRAM release / GPU switch), so returnCache here would abort on stale pointers.
+void resetCubStores(){
+  store_findMax = 0; store_findMax_n = 0;
+  store_findMax_int = 0; store_findMax_int_n = 0;
+  store_findMin_int = 0; store_findMin_int_n = 0;
+  store_findSum = 0; store_findSum_n = 0;
+  store_findRootSumSq = 0; store_findRootSumSq_n = 0;
+  store_findSumComplex = 0; store_findSumComplex_n = 0;
+  store_findMod2Max = 0; store_findMod2Max_n = 0;
+  store_findSumReal = 0; store_findSumReal_n = 0;
+  store_findMaxIdx = 0; store_findMaxIdx_n = 0;
+}
 #define FUNC(T,OP,INIT,STORE)\
 bool hascache = 1;\
 if(!d_out) {\

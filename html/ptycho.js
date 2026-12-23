@@ -171,14 +171,15 @@ document.getElementById("processImgBtn")?.addEventListener('click', async () => 
     const shifty = document.getElementById('shifty').value;
 
     const path = repo + workpath + "/";
-    const cmd = `./runProcessPtycho.sh ${path} ${datasetName} ${outputName} ${nmerge} ${mode} ${shiftx} ${shifty}`;
 
     try {
         setLoading('processImgBtn');
-        const response = await fetch(url_cmd, { method: 'POST', body: cmd });
-        const data = await response.text();
-        document.getElementById('processlog').innerText = data;
+        // tracked job on the server
+        const st = await runPreprocessJob('process_ptycho',
+            [path, datasetName, outputName, nmerge, mode, shiftx, shifty]);
+        document.getElementById('processlog').innerText = st.logContent || '';
         clearLoading('processImgBtn');
+        if (st.status !== 'done') throw new Error(st.status === 'cancelled' ? 'job cancelled' : ('job ' + st.status));
         displayDiagnosticImages(outputName);
         showNotification('Image processing completed', 'success');
     } catch (error) {
@@ -265,11 +266,9 @@ document.getElementById("runPtychoBtn")?.addEventListener('click', async () => {
         try {
             stopPolling();
             document.getElementById('streamStatus').style.background = '#f44336';
-            const killCmd = `./killPtycho.sh "${path}" "${window.reconstructionState.outputName}"`;
-            const response = await fetch(url_cmd, { method: 'POST', body: killCmd });
-            if (response.ok) {
-                showNotification('Reconstruction terminated', 'success');
-            }
+            const res = await fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', workdir: repo + workpath, type: 'ptycho' }) });
+            if (!res.ok) throw new Error('cancel failed');
+            showNotification('Termination requested — job stops at next iteration', 'success');
         } catch (err) {
             showNotification('Termination error (process may have already finished)', 'warning');
         } finally {
@@ -291,12 +290,14 @@ document.getElementById("runPtychoBtn")?.addEventListener('click', async () => {
     btn.innerHTML = '<i class="layui-icon layui-icon-close"></i> Terminate Reconstruction';
     btn.className = 'layui-btn layui-btn-warm';
 
-    fetch('api_run.php', { method: 'POST', body: `./runPtycho.sh ${path}` })
-        .then(resp => resp.json())
+    fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job: 'ptycho', workpath: path }) })
+        .then(async resp => {
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+            return data;
+        })
         .then(data => {
-            if (data.output) {
-                document.getElementById('ptycholog').innerText = data.output;
-            }
+            document.getElementById('ptycholog').innerText = `Job #${data.id} queued on recon server`;
             startPolling(repo + workpath, 'ptycho', 'ptycholog', () => onReconstructionComplete('runPtychoBtn'));
         })
         .catch(err => {

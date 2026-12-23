@@ -60,6 +60,7 @@ class cuPlotter
   int initVideo(const char* filename, int fps = 24, bool preview = 0, bool online = 0);
   void saveVideo(int handle = 0);
   void freeMem();
+  void resetAlloc(); // release plot buffers + finalize writers for cross-job reuse
   void saveFloat(Real* cudaData, const char* label= "default");  //call saveData
   void saveComplex(complexFormat* cudaData, const char* label= "default");  //call saveData
   // unified plot: compute into cuCache_data (pixeltype gray, or col_rgb when isColor), then write file/video.

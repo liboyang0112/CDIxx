@@ -33,6 +33,7 @@ void gpuConvertRawInt(const void* d_raw, Real* d_out, int n, int nchann, int typ
 class cuMemManager : public memManager{
   void c_malloc(void*& ptr, size_t sz);
   void c_memset(void*& ptr, size_t sz);
+  void c_free(void* ptr);
   public:
   cuMemManager();
 };
@@ -44,6 +45,11 @@ int svd_destroy(int handle);
 const char* svd_get_last_error();
 
 void init_fft(int rows, int cols, int batch = 1);
+void releaseFftPlans();
+int gpuCount();             // number of CUDA devices (0 if runtime unavailable)
+long long gpuFreeMiB(int d);// free MiB on device d; restores the caller's current device
+int pickIdleGpu();          // make the most-free device current; returns its index (-1 if none)
+void useGpu(int d);         // make device d current
 void myFFT(complexFormat* in, complexFormat* out);
 void myIFFT(complexFormat* in, complexFormat* out);
 void myFFTM(void* handle, complexFormat* in, complexFormat* out);

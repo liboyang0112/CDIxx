@@ -1,10 +1,12 @@
 #include <cassert>
+#include <cmath>
 #include <fmt/os.h>
 #include <stdio.h>
 #include <chrono>
 #include <stdio.h>
 #include "fmt/core.h"
 #include "imgio.hpp"
+#include "reconJob.hpp"
 #include "imageFile.hpp"
 #include <ctime>
 #include "cudaConfig.hpp"
@@ -36,9 +38,35 @@ void applySupport
       default:      ApplyFHIOSupport  (gkp1, gkprime, spt);break;
     }
 }
-CDI::CDI(const char* configfile):readConfig(configfile){
-  verbose(4, print());
+CDI::CDI(const char* configfile):ReconJob(configfile){
+  verbose(4, print(JobScope::ScopeCDI));
   if(runSim) d = oversampling_spt*pixelsize*beamspotsize/lambda; //distance to guarentee setups.oversampling
+}
+
+void CDI::initData(){
+  init();
+  fmt::println("Imaging distance = {:4.2f}cm", d*1e-4);
+  fmt::println("pupil Imaging distance = {:4.2f}cm", dpupil*1e-4);
+  Real fresnelNumber = M_PI*sq(beamspotsize)/(d*lambda);
+  fmt::println("Fresnel Number = {:f}", fresnelNumber);
+}
+
+void CDI::iterate(){
+  if(runSim && domnist){
+    for(int i = 0; i < mnistN; i++){
+      save_suffix = to_string(i);
+      prepareIter();
+      if(doIteration) phaseRetrieve();
+    }
+  }else{
+    prepareIter();
+    if(doIteration) phaseRetrieve();
+  }
+}
+
+void CDI::saveResults(){
+  if(!(runSim && domnist) && doIteration) saveState();
+  checkAutoCorrelation();
 }
 
 void CDI::allocateMem(){
@@ -251,34 +279,42 @@ void CDI::prepareIter(){
     applyNorm(patternData, 1./exposure);
     cudaConvertFO(patternData);
   }
-  if(restart){
-    imageFile fdata;
-    FILE* frestart = fopen(common.restart, "r");
-    if(frestart)
-      if(!fread(&fdata, sizeof(fdata), 1, frestart)){
-        fmt::println("WARNING: file {} is empty!", common.restart);
-      }
-    if(fdata.rows == row && fdata.cols == column){
-      myDMalloc(complexFormat, wf, row*column);
-      if(!fread(wf, row*column*sizeof(complexFormat), 1, frestart)){
-        fmt::println("WARNING: file {} is empty!", common.restart);
-      }
-      myMemcpyH2D(patternWave, wf, row*column*sizeof(complexFormat));
-      myFree(wf);
-      verbose(2,plt.plotData(patternWave, MOD2, 1, exposure, "restart_pattern", 1, 0, 0, 0));
-    }else{
-      fmt::println("Restart file size mismatch: {}!={} || {}!={}", fdata.rows, row, fdata.cols, column);
-      restart = 0;
-    }
-  }else{
-    createWaveFront(patternData, 0, patternWave, 1);
-    applyRandomPhase(patternWave, useBS?beamstop:NULL, devstates);
-  }
+  createWaveFront(patternData, 0, patternWave, 1);
+  applyRandomPhase(patternWave, useBS?beamstop:NULL, devstates);
   myIFFT(patternWave, objectWave);
   applyNorm(objectWave, 1./sqrt(row*column));
   initSupport();
   verbose(1,plt.plotData(patternData, MOD, 1, exposure, "init_logpattern", 1, 0, 1, 0));
   verbose(1,plt.plotData(patternData, MOD, 1, exposure, ("init_pattern"+save_suffix).c_str(), 0, 0, 0, 0));
+}
+bool CDI::loadState(){
+  imageFile fdata;
+  FILE* frestart = fopen(common.restart, "r");
+  if(!frestart) return false;
+  if(!fread(&fdata, sizeof(fdata), 1, frestart)){
+    fmt::println("WARNING: file {} is empty!", common.restart);
+    fclose(frestart);
+    return false;
+  }
+  if(fdata.rows != row || fdata.cols != column){
+    fmt::println("Restart file size mismatch: {}!={} || {}!={}", fdata.rows, row, fdata.cols, column);
+    restart = 0;
+    fclose(frestart);
+    return false;
+  }
+  myDMalloc(complexFormat, wf, row*column);
+  if(!fread(wf, row*column*sizeof(complexFormat), 1, frestart))
+    fmt::println("WARNING: file {} is empty!", common.restart);
+  fclose(frestart);
+  myMemcpyH2D(patternWave, wf, row*column*sizeof(complexFormat));
+  myFree(wf);
+  verbose(2,plt.plotData(patternWave, MOD2, 1, exposure, "restart_pattern", 1, 0, 0, 0));
+  myIFFT(patternWave, objectWave);
+  applyNorm(objectWave, 1./sqrt(row*column));
+  initSupport();
+  verbose(1,plt.plotData(patternData, MOD, 1, exposure, "init_logpattern", 1, 0, 1, 0));
+  verbose(1,plt.plotData(patternData, MOD, 1, exposure, ("init_pattern"+save_suffix).c_str(), 0, 0, 0, 0));
+  return true;
 }
 void CDI::checkAutoCorrelation(){
   size_t sz = row*column*sizeof(Real);
@@ -374,6 +410,7 @@ complexFormat* CDI::phaseRetrieve(){
   for(; ; iter++){
     int ialgo = algo.next();
     if(ialgo<0) break;
+    checkCancel();
     //start iteration
     if(ialgo == shrinkWrap){
       applyGaussMult(patternWave, cuda_gkprime, Real(row>>2)/gaussianSigma, 1); //multiply a gaussian in frequency domain, equivalent to convolution in spatial domain.
@@ -510,3 +547,9 @@ complexFormat* CDI::phaseRetrieve(){
   return patternWave;
 }
 
+
+std::unique_ptr<ReconJob> buildCdi(const char* configfile){
+  auto job = std::make_unique<CDI>(configfile);
+  job->warnOutOfScope(JobScope::ScopeCDI);
+  return job;
+}

@@ -10,3 +10,4 @@ int findMin(int* d_in, int num = 0, void* out = NULL);
 Real findSumReal(complexFormat* d_in, int num = 0, void* out = NULL);
 Real findMod2Max(complexFormat* d_in, int num = 0, void* out = NULL);
 void initCub();
+void resetCubStores();

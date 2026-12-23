@@ -18,6 +18,7 @@ class memManager{
   protected:
     virtual void c_malloc(void*&, size_t) = 0;
     virtual void c_memset(void*&, size_t) = 0;
+    virtual void c_free(void*) = 0;
   public:
     void* borrowCache(size_t);
     void* borrowCleanCache(size_t);
@@ -27,12 +28,14 @@ class memManager{
     void returnCache(void*);
     void registerMem(void*, size_t);
     void retrieveAll();
+    void freeAll();
     ~memManager() = default;
 };
 
 class ccMemManager : public memManager{
   void c_malloc(void* &ptr, size_t sz) override;
   void c_memset(void* &ptr, size_t sz) override;
+  void c_free(void* ptr) override;
   public:
     ccMemManager() = default;
 };

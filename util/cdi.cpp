@@ -1,54 +1,18 @@
-#include <unistd.h>
-#include "fmt/core.h"
-#include "imgio.hpp"
-#include "cdi.hpp"
-#include <bits/stdc++.h>
-//#include <tracy/Tracy.hpp>
-using namespace std;
-int main(int argc, char** argv )
-{
-  //ZoneScoped;
-  CDI setups(argv[1]);
+#include <fmt/core.h>
+#include <cstdlib>
+#include <stdexcept>
+#include "reconJob.hpp"
+
+int main(int argc, char** argv){
   if(argc < 2){
     fmt::println("please feed the object intensity and phase image");
     return 1;
   }
-  setups.readFiles();
-  setups.init();
-
-  //-----------------------configure experiment setups-----------------------------
-  fmt::println("Imaging distance = {:4.2f}cm", setups.d*1e-4);
-  fmt::println("pupil Imaging distance = {:4.2f}cm", setups.dpupil*1e-4);
-  Real fresnelNumber = M_PI*sq(setups.beamspotsize)/(setups.d*setups.lambda);
-  fmt::println("Fresnel Number = {:f}",fresnelNumber);
-  if(setups.runSim && setups.domnist){
-    for(int i = 0; i < setups.mnistN; i++){
-      setups.save_suffix = to_string(i);
-      setups.prepareIter();
-      if(setups.doIteration) setups.phaseRetrieve();
-    }
-  }else{
-    setups.prepareIter();
-    if(setups.doIteration){
-      setups.phaseRetrieve();
-      setups.saveState();
-    }
-    /*
-    double smallresidual = setups.residual;
-    for(int i = 0; i < 1; i++){
-      setups.prepareIter();
-      if(setups.doIteration){
-        setups.phaseRetrieve();
-        if(smallresidual > setups.residual){
-          smallresidual = setups.residual;
-          setups.saveState();
-        }
-      }
-    }
-    */
+  try { return buildCdi(argv[1])->run(); }
+  catch(const std::exception& e){
+    fmt::println(stderr, "config error: {}", e.what());
+    // abnormal exit: skip static teardown (cuPlotter destructor joins the NVENC
+    // encoder thread, which deadlocks when a job died mid-frame)
+    fflush(nullptr); std::_Exit(1);
   }
-  setups.checkAutoCorrelation();
-  //Now let's do pupil
-  return 0;
 }
-

@@ -161,15 +161,24 @@ document.getElementById("prepare")?.addEventListener('click', async () => {
     }
 
     const path = repo + workpath + "/";
-    const cmd = `./runStacker.sh ${path} ${document.getElementById('runbkgfile' + idata).value} ${document.getElementById('runimgfile' + idata).value} ${document.getElementById('nmerge').value} ${document.getElementById('runimgout' + idata).value} ${(document.getElementById('symmetric').checked ? "1" : "0")} ${document.getElementById('shiftx' + idata).value} ${document.getElementById('shifty' + idata).value}`;
 
     try {
         setLoading('prepare');
-        const response = await fetch(url_cmd, { method: 'POST', body: cmd });
-        const data = await response.text();
-        document.getElementById('preparelog').innerText = data;
+        // tracked job on the server
+        const st = await runPreprocessJob('process_cdi', [
+            path,
+            document.getElementById('runbkgfile' + idata).value,
+            document.getElementById('runimgfile' + idata).value,
+            document.getElementById('nmerge').value,
+            document.getElementById('runimgout' + idata).value,
+            (document.getElementById('symmetric').checked ? "1" : "0"),
+            document.getElementById('shiftx' + idata).value,
+            document.getElementById('shifty' + idata).value
+        ]);
+        document.getElementById('preparelog').innerText = st.logContent || '';
         loadProcessImages();
         clearLoading('prepare');
+        if (st.status !== 'done') throw new Error(st.status === 'cancelled' ? 'job cancelled' : ('job ' + st.status));
         showNotification('Data preparation completed', 'success');
     } catch (error) {
         clearLoading('prepare');
@@ -242,8 +251,9 @@ document.getElementById("cdi_btn")?.addEventListener('click', async () => {
         try {
             stopPolling();
             document.getElementById('streamStatus').style.background = '#f44336';
-            await fetch(url_cmd, { method: 'POST', body: `pkill -f "cdi_run" 2>/dev/null; true` });
-            showNotification('CDI reconstruction terminated', 'success');
+            const res = await fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', workdir: repo + workpath, type: 'cdi' }) });
+            if (!res.ok) throw new Error('cancel failed');
+            showNotification('Termination requested — job stops at next iteration', 'success');
         } catch (err) {
             showNotification('Termination error (process may have already finished)', 'warning');
         } finally {
@@ -262,12 +272,14 @@ document.getElementById("cdi_btn")?.addEventListener('click', async () => {
     btn.innerHTML = '<i class="layui-icon layui-icon-close"></i> Terminate CDI';
     btn.className = 'layui-btn layui-btn-warm';
 
-    fetch('api_run.php', { method: 'POST', body: `./runCDI.sh ${path}` })
-        .then(resp => resp.json())
+    fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job: 'cdi', workpath: path }) })
+        .then(async resp => {
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+            return data;
+        })
         .then(data => {
-            if (data.output) {
-                document.getElementById('cdilog').innerText = data.output;
-            }
+            document.getElementById('cdilog').innerText = `Job #${data.id} queued on recon server`;
             startPolling(repo + workpath, 'cdi', 'cdilog', () => onCDIComplete());
         })
         .catch(err => {

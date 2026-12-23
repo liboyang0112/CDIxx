@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
-    <link rel="icon" type="image/png" href="logo.png">
-    <title>Ptychography Reconstruction - Layui Interface</title>
+    <link rel="icon" type="image/png" href="logo.png?v=20261222">
+    <title>Ptychography Reconstruction — Atto CDI</title>
     <link rel="stylesheet" href="/layui/dist/css/layui.css">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261229">
     <style>
 .upload-section {
   background: #f9fbfd;
@@ -67,6 +67,9 @@
   </head>
   <body>
     <div class="main-container">
+      <a href="../" class="home-link">
+        <i class="layui-icon layui-icon-return"></i> Portal
+      </a>
       <a href="ptycho_help.pdf" class="help-link">
         <i class="layui-icon layui-icon-help"></i> HELP!
       </a>
@@ -80,7 +83,8 @@
         <div class="layui-col-md12">
           <div class="layui-form">
 
-            <!-- Working Folder Section -->
+            <!-- Process Experimental Data -->
+<!-- Working Folder Section -->
             <div class="layui-form-item">
               <label class="layui-form-label">Working Folder</label>
               <div class="layui-input-inline" style="width: 250px;">
@@ -119,7 +123,7 @@
             </div>
 
             <!-- Experiment Note Section -->
-            <div class="section-title">Experiment Notes</div >
+            <div class="subsection-title">Experiment Notes</div >
             <div class="layui-form-item layui-form-text">
               <div class="layui-input-block">
                 <textarea id="note" placeholder="After selecting working folder, you can edit file here" class="layui-textarea" rows="6"></textarea>
@@ -137,9 +141,9 @@
               <i class="layui-icon layui-icon-dialogue" style="font-size: 16px; margin-right: 5px;"></i>
               Attention: File name starts with letters and only contains letters, numbers, "_" and one "." for extensions.
             </div >
-
+            <div class="section-title">Process Experimental Data</div>
             <!-- Dataset Upload Section -->
-            <div class="section-title">Dataset Upload</div>
+            <div class="subsection-title">Dataset Upload</div>
             <div class="upload-section">
               <div class="dataset-input">
                 <label>Dataset Name:</label>
@@ -177,7 +181,7 @@
             </div>
 
             <!-- Processing Configuration -->
-            <div class="section-title">Processing Configuration</div>
+            <div class="subsection-title">Processing Configuration</div>
             <div class="processing-config-layout">
               <div class="config-block">
                 <h4><i class="layui-icon layui-icon-file"></i> Directory Selection</h4>
@@ -257,13 +261,13 @@
 
             <div class="log-container" id="processlog">No log available</div>
 <!-- Diagnostic Images Section -->
-<div class="section-title">Processed Image Diagnostics</div>
+<div class="subsection-title">Processed Image Diagnostics</div>
 <div class="diagnostic-images-container" id="diagnostic-images-container">
     <div class="empty-state">Process images to see diagnostic outputs (logimage/autocorrelation)</div>
 </div>
 
             <!-- Ptychography Configuration -->
-            <div class="section-title">Ptychography Configuration</div>
+            <div class="section-title">Ptychography Reconstruction</div>
             <div class="config-section">
               <div class="config-layout">
                 <div class="config-textarea">
@@ -288,7 +292,7 @@
             </div>
 
             <!-- Live Stream + Log (side-by-side) -->
-            <div class="section-title">Live Reconstruction</div>
+            <div class="subsection-title">Live Reconstruction</div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 10px 0; aspect-ratio: 2/1;">
               <div style="display: flex; flex-direction: column; overflow: hidden; background: #000; border-radius: 10px; min-height: 0;">
                 <div class="live-stream-header" style="padding: 8px 12px; background: rgba(255,255,255,0.1); flex-shrink: 0;">
@@ -304,7 +308,7 @@
             </div>
 
             <!-- Reconstruction Results -->
-            <div class="section-title">Reconstruction Results</div>
+            <div class="subsection-title">Reconstruction Results</div>
             <div class="recon-images-container">
               <img id="recon_pupil_proj" width="220" alt="Pupil Projection">
               <img id="recon_pupil" width="220" alt="Recon Pupil">
@@ -312,7 +316,7 @@
               <img id="ptycho_afterIterwave" width="220" alt="Wave After Iteration">
               <img id="ptycho_probe_afterIter" width="220" alt="Probe After Iteration">
             </div>
-            <div class="section-title">Probe Propagation</div>
+            <div class="subsection-title">Probe Propagation</div>
             <div style="display: none; margin: 10px 0; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; max-width: 500px;" id="probeVideoWrapper">
               <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #f5f5f5; border-bottom: 1px solid #ddd;">
                 <span style="font-size: 13px; color: #666;">Probe propagation</span>
@@ -365,7 +369,7 @@
     </div>
 
     <script src="/layui/dist/layui.js"></script>
-    <script src="main.js"></script>
+    <script src="main.js?v=20261230"></script>
     <script src="ptycho.js"></script>
   </body>
 </html>

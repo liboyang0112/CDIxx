@@ -19,6 +19,7 @@ static cufftHandle *plan = 0, *planR2C = 0;
 dim3 cuda_imgsz = {0,0,1};
 void cuMemManager::c_malloc(void*& ptr, size_t sz) { gpuErrchk(cudaMalloc((void**)&ptr, sz)); }
 void cuMemManager::c_memset(void*& ptr, size_t sz) { gpuErrchk(cudaMemset(ptr, 0, sz)); }
+void cuMemManager::c_free(void* ptr){ gpuErrchk(cudaFree(ptr)); }
 cuMemManager::cuMemManager():memManager(){}
 cuMemManager memMngr;
 
@@ -171,6 +172,31 @@ void init_fft(int rows, int cols, int batch){
     batch_fft = batch;
   }
 }
+void releaseFftPlans(){
+  if(plan){ cufftDestroy(*plan); cufftDestroy(*planR2C); delete plan; delete planR2C; plan = 0; planR2C = 0; }
+  rows_fft = cols_fft = batch_fft = 0;
+}
+int gpuCount(){ int n = 0; return cudaGetDeviceCount(&n) == 0 ? n : 0; }
+long long gpuFreeMiB(int d){
+  int prev = 0; cudaGetDevice(&prev);
+  cudaSetDevice(d);
+  size_t freeB = 0, totalB = 0; cudaMemGetInfo(&freeB, &totalB);
+  cudaSetDevice(prev);
+  return (long long)(freeB >> 20);
+}
+int pickIdleGpu(){
+  int n = gpuCount();
+  if(n <= 0) return -1;
+  int best = 0; long long bf = -1;
+  for(int d = 0; d < n; d++){
+    long long f = gpuFreeMiB(d);
+    printf("GPU %d: %lld MiB free\n", d, f);
+    if(f > bf){ bf = f; best = d; }
+  }
+  cudaSetDevice(best);
+  return best;
+}
+void useGpu(int d){ cudaSetDevice(d); }
 void createPlan(void** handle, int row, int col){ //pass in a pointer, pointing to cufftHandle, in cuda handle is int, in hip, handle is pointer, so we use larger storage among them, which is a pointer. so here we pass in pointer to a pointer, and use allocated void* to store int or pointer. Call this: void* handle = NULL; cufftPlan2d(&handle, row, col); after call, handle is a pointer to the handle, either a int or a pointer. 
   cufftPlan2d ((cufftHandle*)handle, row, col, FFTformat);
 }
