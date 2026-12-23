@@ -35,14 +35,13 @@ int cuPlotter::initVideo(const char* filename, int fps, bool preview, bool onlin
   auto strfname = prefix + std::string(filename);
   const char* sockPath = NULL;
   std::string sockStr;
-  bool on = online; // server sets online=true; stream when online, no preview window
-  if(on){
+  if(online){
     const char* sockEnv = getenv("LIVE_STREAM_SOCK");
     sockStr = sockEnv ? sockEnv : "cdixx_stream.sock";
     sockPath = sockStr.c_str();
   }
   videoWriterVec[handle] = createVideo(strfname.c_str(), rows, cols, fps, sockPath);
-  if(preview && !on) {
+  if(preview && !online) {
     videoPreview[handle] = createPreview(filename, rows, cols);
   }
   toVideo = handle;
