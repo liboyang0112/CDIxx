@@ -15,6 +15,7 @@ class memManager{
   std::unordered_map<size_t, size_t> count;      // available blocks per size
   std::unordered_map<size_t, size_t> maxcount;   // total capacity per size
   std::unordered_map<void*, size_t> rentBook;    // live pointer -> size
+  size_t totalAllocBytes = 0;            // bytes this manager has allocated (exact)
   protected:
     virtual void c_malloc(void*&, size_t) = 0;
     virtual void c_memset(void*&, size_t) = 0;
@@ -29,6 +30,7 @@ class memManager{
     void registerMem(void*, size_t);
     void retrieveAll();
     void freeAll();
+    size_t totalBytes() const { return totalAllocBytes; } // exact bytes allocated
     ~memManager() = default;
 };
 

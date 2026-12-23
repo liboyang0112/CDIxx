@@ -91,7 +91,7 @@ static int g_idleSec = 300; // release VRAM after this much idle time
 static int g_gpu = 0;      // device jobs run on (most idle at startup, re-checked per job)
 static int g_numGpus = 1;
 static const long long GPU_SWITCH_MARGIN_MIB = 1536; // switch only if another device is this much freer — avoids ping-pong with our own resident pool
-static const long long SERVER_FOOTPRINT_MIB = 1024; // our own ~1G footprint on the current device
+static const long long SERVER_FOOTPRINT_MIB = 1024; // ~1G approximates CUB/FFT/plotter/contexts; the manager is counted exactly
 
 // Unescape common JSON string escapes (\/, \\, \") — clients vary; paths must survive intact.
 static std::string jsonUnescape(const std::string& s){
@@ -258,7 +258,7 @@ static void jobRunner(){
     }
     // most-idle device per job, with hysteresis so our own resident pool cannot cause ping-pong
     if(g_numGpus > 1){
-      long long cur = gpuFreeMiB(g_gpu) + SERVER_FOOTPRINT_MIB; // level the field: add our own footprint back
+      long long cur = gpuFreeMiB(g_gpu) + (long long)(memMngr.totalBytes() >> 20) + SERVER_FOOTPRINT_MIB; // level: manager exact + ~1G for CUB/FFT/plotter/contexts
       int best = g_gpu; long long bf = cur;
       for(int d = 0; d < g_numGpus; d++){
         long long f = gpuFreeMiB(d);

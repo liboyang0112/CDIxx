@@ -14,6 +14,7 @@ void* memManager::borrowCache(size_t sz){
     ret = vec[--nele];
   } else {
     c_malloc(ret, sz);
+    totalAllocBytes += sz;
   }
   rentBook[ret] = sz;
   return ret;
@@ -100,6 +101,7 @@ void memManager::freeAll(){
   rentBook.clear();
   for(auto& kv : pool){ for(void* p : kv.second) c_free(p); }
   pool.clear(); count.clear(); maxcount.clear();
+  totalAllocBytes = 0;
 }
 
 void ccMemManager::c_malloc(void* &ptr, size_t sz){ ptr = malloc(sz); }
