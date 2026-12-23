@@ -88,10 +88,8 @@ static std::atomic<bool> g_childKill{false};
 static std::atomic<bool> g_released{true}; // nothing allocated until the first job runs
 static std::atomic<long long> g_lastFinish{0};
 static int g_idleSec = 300; // release VRAM after this much idle time
-static int g_gpu = 0;      // device jobs run on (most idle at startup, re-checked per job)
+static int g_gpu = 0;      // device jobs run on (most idle at startup; fixed for the server's lifetime)
 static int g_numGpus = 1;
-static const long long GPU_SWITCH_MARGIN_MIB = 1536; // switch only if another device is this much freer — avoids ping-pong with our own resident pool
-static const long long SERVER_FOOTPRINT_MIB = 1024; // ~1G approximates CUB/FFT/plotter/contexts; the manager is counted exactly
 
 // Unescape common JSON string escapes (\/, \\, \") — clients vary; paths must survive intact.
 static std::string jsonUnescape(const std::string& s){
@@ -255,20 +253,6 @@ static void jobRunner(){
       g_jobs[j.id - 1].startedAt = (long long)time(nullptr);
       g_busy = true;
       g_released = false;
-    }
-    // most-idle device per job, with hysteresis so our own resident pool cannot cause ping-pong
-    if(g_numGpus > 1){
-      long long cur = gpuFreeMiB(g_gpu) + (long long)(memMngr.totalBytes() >> 20) + SERVER_FOOTPRINT_MIB; // level: manager exact + ~1G for CUB/FFT/plotter/contexts
-      int best = g_gpu; long long bf = cur;
-      for(int d = 0; d < g_numGpus; d++){
-        long long f = gpuFreeMiB(d);
-        if(f > bf + GPU_SWITCH_MARGIN_MIB){ bf = f; best = d; }
-      }
-      if(best != g_gpu){
-        fmt::println("switching GPU {} -> {} ({} vs {} MiB free)", g_gpu, best, cur, bf);
-        useGpu(g_gpu); releaseVram(); // free old device's buffers while it is still current
-        g_gpu = best;
-      }
     }
     if(!isPreprocess(j.algorithm)){
       useGpu(g_gpu); // worker threads start on device 0 — bind every job explicitly
