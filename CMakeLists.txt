@@ -195,7 +195,7 @@ if(USE_HIP)
       file(GLOB APP_SOURCES RELATIVE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/gpu/*.cu)
       set(GPU_LIB_TARGET "cudaLib")
       add_library(${GPU_LIB_TARGET} SHARED ${APP_SOURCES})
-      target_link_libraries(${GPU_LIB_TARGET} memManager_cc imgio_cc cudart cuda cufft cusolver cublas nvidia-encode)
+      target_link_libraries(${GPU_LIB_TARGET} memManager_cc imgio_cc cudart cuda cufft cusolver cublas nvidia-encode nvidia-ml)
 
     endif()
     file( GLOB APP_SOURCES RELATIVE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/post_gpu/*c)

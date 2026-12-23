@@ -7,6 +7,7 @@
 #include <cub_wrap.hpp>
 #include <cufft.h>
 #include <cublas_v2.h>
+#include <nvml.h>
 #define FFTformat CUFFT_C2C
 #define FFTformatR2C CUFFT_R2C
 #define myCufftExec cufftExecC2C
@@ -177,12 +178,14 @@ void releaseFftPlans(){
   rows_fft = cols_fft = batch_fft = 0;
 }
 int gpuCount(){ int n = 0; return cudaGetDeviceCount(&n) == 0 ? n : 0; }
-long long gpuFreeMiB(int d){
-  int prev = 0; cudaGetDevice(&prev);
-  cudaSetDevice(d);
-  size_t freeB = 0, totalB = 0; cudaMemGetInfo(&freeB, &totalB);
-  cudaSetDevice(prev);
-  return (long long)(freeB >> 20);
+long long gpuFreeMiB(int d){ // NVML free MiB; creates no CUDA context on device d
+  static const bool ok = (nvmlInit() == NVML_SUCCESS);
+  if(!ok) return -1;
+  nvmlDevice_t h;
+  if(nvmlDeviceGetHandleByIndex((unsigned)d, &h) != NVML_SUCCESS) return -1;
+  nvmlMemory_t m;
+  if(nvmlDeviceGetMemoryInfo(h, &m) != NVML_SUCCESS) return -1;
+  return (long long)(m.free >> 20);
 }
 int pickIdleGpu(){
   int n = gpuCount();

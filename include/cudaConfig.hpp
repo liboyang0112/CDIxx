@@ -47,7 +47,7 @@ const char* svd_get_last_error();
 void init_fft(int rows, int cols, int batch = 1);
 void releaseFftPlans();
 int gpuCount();             // number of CUDA devices (0 if runtime unavailable)
-long long gpuFreeMiB(int d);// free MiB on device d; restores the caller's current device
+long long gpuFreeMiB(int d);// free MiB on device d via NVML (no CUDA context created)
 int pickIdleGpu();          // make the most-free device current; returns its index (-1 if none)
 int currentGpu();          // index of the caller's current device
 void useGpu(int d);         // make device d current
