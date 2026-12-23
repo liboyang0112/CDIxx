@@ -34,6 +34,7 @@ class cuPlotter
   int enc_state = 0;
   int enc_handle = -1;
   unsigned long int enc_thread = 0;
+  int cudaDev = 0; // encoder pthread defaults to device 0; pin it to the job device
   public:
   uint8_t *cv_cache = 0;
   void *videoWriterVec[100];

@@ -49,6 +49,7 @@ void releaseFftPlans();
 int gpuCount();             // number of CUDA devices (0 if runtime unavailable)
 long long gpuFreeMiB(int d);// free MiB on device d; restores the caller's current device
 int pickIdleGpu();          // make the most-free device current; returns its index (-1 if none)
+int currentGpu();          // index of the caller's current device
 void useGpu(int d);         // make device d current
 void myFFT(complexFormat* in, complexFormat* out);
 void myIFFT(complexFormat* in, complexFormat* out);

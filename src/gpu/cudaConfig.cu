@@ -197,6 +197,7 @@ int pickIdleGpu(){
   return best;
 }
 void useGpu(int d){ cudaSetDevice(d); }
+int currentGpu(){ int d = 0; cudaGetDevice(&d); return d; }
 void createPlan(void** handle, int row, int col){ //pass in a pointer, pointing to cufftHandle, in cuda handle is int, in hip, handle is pointer, so we use larger storage among them, which is a pointer. so here we pass in pointer to a pointer, and use allocated void* to store int or pointer. Call this: void* handle = NULL; cufftPlan2d(&handle, row, col); after call, handle is a pointer to the handle, either a int or a pointer. 
   cufftPlan2d ((cufftHandle*)handle, row, col, FFTformat);
 }

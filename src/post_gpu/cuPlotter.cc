@@ -213,6 +213,7 @@ void* encThreadFunc(void* args) {
     int h = self->enc_handle;
     pthread_mutex_unlock(&self->enc_mutex);
 
+    useGpu(self->cudaDev); // encode on the job device, not the pthread default 0
     flushVideo(self->videoWriterVec[h], self->enc_buf);
     videoWriteNal(self->videoWriterVec[h]);
 
@@ -223,6 +224,7 @@ void* encThreadFunc(void* args) {
   }
 }
 void cuPlotter::startEncThread() {
+  cudaDev = currentGpu(); // capture job device on this (job) thread
   if (enc_thread) return;
   pthread_create(&enc_thread, nullptr, encThreadFunc, this);
 }
