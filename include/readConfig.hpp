@@ -34,7 +34,7 @@ struct CDIfiles{
 F(beamStopSize,5)F(noiseLevel,0)F(verbose,2)F(mnistN,3)F(saveVideoEveryIter,0)
 
 #define BOOLVAR(F) \
-F(isFlip,0)F(runSim,0)F(simCCDbit,0)F(isFresnel,0)F(doIteration,0)F(useBS,0)F(restart,0)F(domnist,0)F(online,0)F(useEwald,0)F(useSineLens,0)
+F(isFlip,0)F(runSim,0)F(simCCDbit,0)F(isFresnel,0)F(doIteration,0)F(useBS,0)F(restart,0)F(domnist,0)F(useEwald,0)F(useSineLens,0)
 
 #define REALVAR(F) \
 F(exposure,0)F(oversampling,0)F(lambda,0)F(d,0)F(dpupil,0)F(pixelsize,0)
@@ -128,6 +128,8 @@ public:
   SPECTROSTRVAR(DECSTR)
   HOLOBOOLVAR(DECBOOL)
   HOLOREALVAR(DECREAL)
+  // Streaming flag, not a config key: server sets true (runOne), CLI leaves false.
+  bool online = false;
 //bool configs
   CDIfiles pupil;
   CDIfiles common;
