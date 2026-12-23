@@ -1,5 +1,5 @@
 // CDIxx job server — runs reconstructions (cdi/ptycho/ssptycho/...) in worker threads.
-// Jobs always run with CDIXX_ONLINE=1: stream to cdixx_stream.sock, no Vulkan preview window.
+// Server jobs set online=true: stream to cdixx_stream.sock, no Vulkan preview window.
 // Usage: server_run [--sock path] [--idle-sec N]  (unix socket, default /tmp/cdixx_server.sock;
 //                                            VRAM released after N idle seconds, default 300)
 // GPU choice is automatic: most-free device at startup, re-checked per job with hysteresis.
@@ -169,7 +169,9 @@ static void sendResponse(int fd, int code, const char* status, const std::string
 // Run one reconstruction in-process via the abstract algorithm interface; returns the exit code.
 static int runOne(const Job& j){
   auto job = makeReconJob(j.algorithm, j.config.c_str());
-  return job ? job->run() : 127;
+  if(!job) return 127;
+  job->online = true; // server jobs always stream (no preview window); replaces the CDIXX_ONLINE env var
+  return job->run();
 }
 
 // Release everything device-side: pool blocks, plotter buffers, FFT plans.
@@ -212,7 +214,6 @@ static int runChildJob(const Job& j){
   if(pid < 0) return 127;
   if(pid == 0){
     setpgid(0, 0);            // own group so cancel kills bash + the tool it spawned
-    unsetenv("CDIXX_ONLINE"); // preprocess must behave exactly as under php-fpm (no stream mode)
     execvp("bash", argv.data());
     _exit(127);
   }
@@ -517,7 +518,6 @@ int main(int argc, char** argv){
     if(std::strcmp(argv[i], "--sock") == 0 && i + 1 < argc) sockPath = argv[++i];
     else if(std::strcmp(argv[i], "--idle-sec") == 0 && i + 1 < argc) g_idleSec = std::atoi(argv[++i]);
   }
-  setenv("CDIXX_ONLINE", "1", 1); // jobs always stream, never open a preview window
 
   g_numGpus = gpuCount(); // pick the most idle GPU at startup (policy lives in src/gpu)
   if(g_numGpus > 0){

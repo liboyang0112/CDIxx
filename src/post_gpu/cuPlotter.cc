@@ -35,7 +35,7 @@ int cuPlotter::initVideo(const char* filename, int fps, bool preview, bool onlin
   auto strfname = prefix + std::string(filename);
   const char* sockPath = NULL;
   std::string sockStr;
-  bool on = online || getenv("CDIXX_ONLINE") != NULL; // env-forced for server jobs: stream, no preview window
+  bool on = online; // server sets online=true; stream when online, no preview window
   if(on){
     const char* sockEnv = getenv("LIVE_STREAM_SOCK");
     sockStr = sockEnv ? sockEnv : "cdixx_stream.sock";
