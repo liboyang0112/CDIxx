@@ -45,3 +45,4 @@ std::unique_ptr<ReconJob> buildPtycho(const char* configfile);
 std::unique_ptr<ReconJob> buildSsptycho(const char* configfile);
 std::unique_ptr<ReconJob> buildMultiPtycho(const char* configfile);
 std::unique_ptr<ReconJob> buildStripedPtycho(const char* configfile);
+std::unique_ptr<ReconJob> buildMono(const char* configfile);

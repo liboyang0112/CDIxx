@@ -4,7 +4,7 @@
 //                                            VRAM released after N idle seconds, default 300)
 // GPU choice is automatic: most-free device at startup, re-checked per job with hysteresis.
 //   POST /jobs      {"job":"ssptycho","workpath":"/abs/dir","configfile":"recon.cfg"} -> 202 + job id
-//                  {"job":"process_ssptycho|process_ptycho|process_cdi","args":[...]} -> tracked child job running the html/ script
+//                  {"job":"process_ssptycho|process_ptycho|process_cdi","args":[...]} -> in-process preprocessing job
 //   GET  /jobs      list all jobs
 //   GET  /jobs/<id> job status (queued|running|done|failed, exitCode, log path)
 //   GET  /          service info
@@ -36,9 +36,11 @@
 #include <queue>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #include <fmt/format.h>
 #include "reconJob.hpp"
+#include "processJob.hpp"
 #include "cuPlotter.hpp"
 #include "cudaConfig.hpp"
 #include "cub_wrap.hpp"
@@ -48,7 +50,7 @@ namespace fs = std::filesystem;
 struct Job {
   int id = 0;
   std::string algorithm, config, workdir, logPath;
-  std::vector<std::string> args; // preprocess: argv after the script name
+  std::vector<std::string> args; // preprocess: positional args as submitted by the web
   std::string status = "queued"; // queued | running | done | failed | cancelled
   int exitCode = -1;
   long long startedAt = 0, endedAt = 0; // epoch seconds
@@ -57,23 +59,20 @@ struct Job {
 
 static std::mutex g_mtx;
 static std::condition_variable g_cv;
+static std::condition_variable g_state_cv; // wakes long-poll watchers when a job's state changes
+static const int WAIT_TIMEOUT_S = 5;       // cap for GET /jobs/<id>/wait; completion itself is notify-driven
+static const int STREAM_WAIT_TIMEOUT_S = 280; // backstop for GET /stream_wait (woken by ready/terminal notify)
+static std::unordered_map<std::string, bool> g_streamReady; // workdir -> fMP4 stream socket created
+extern void (*g_streamReadyHook)(const char* sockPath);     // defined in videoWriter.cc; registered in main()
 static std::queue<Job> g_queue;
 static std::vector<Job> g_jobs;
-static const std::vector<std::string> ALGORITHMS = {"cdi", "ptycho", "ssptycho", "multi_ptycho", "stripedptycho"};
+static const std::vector<std::string> ALGORITHMS = {"cdi", "ptycho", "ssptycho", "multi_ptycho", "stripedptycho", "mono"};
 
-// Preprocessing scripts run as tracked child jobs: bash <script> args... with cwd = script dir (html/).
-static const std::vector<std::pair<std::string, std::string>> PREPROCESS = {
-  {"process_ssptycho", "runProcessSSPtycho.sh"},
-  {"process_ptycho",   "runProcessPtycho.sh"},
-  {"process_cdi",      "runStacker.sh"},
-};
+// Preprocessing runs in-process via src/post_gpu/process*.cc — no bash script.
+static const std::vector<std::string> PREPROCESS = {"process_ssptycho", "process_ptycho", "process_cdi"};
 static bool isPreprocess(const std::string& a){
-  for(const auto& p : PREPROCESS) if(p.first == a) return true;
+  for(const auto& p : PREPROCESS) if(p == a) return true;
   return false;
-}
-static const char* preprocessScript(const std::string& a){
-  for(const auto& p : PREPROCESS) if(p.first == a) return p.second.c_str();
-  return nullptr;
 }
 // bin/server_run -> ../html: scripts live next to the php bridge
 static std::string htmlDir(){
@@ -83,8 +82,6 @@ static std::string htmlDir(){
   return (exe.parent_path().parent_path() / "html").lexically_normal().string();
 }
 static std::atomic<bool> g_busy{false};
-static std::atomic<pid_t> g_childPid{0}; // running preprocess child (single job runner)
-static std::atomic<bool> g_childKill{false};
 static std::atomic<bool> g_released{true}; // nothing allocated until the first job runs
 static std::atomic<long long> g_lastFinish{0};
 static int g_idleSec = 300; // release VRAM after this much idle time
@@ -199,38 +196,12 @@ static void idleWatchdog(){
   }
 }
 
-// Run a preprocessing script as a tracked child process; returns the exit code.
-// Cancel escalates SIGTERM -> SIGKILL on the child's process group.
-static int runChildJob(const Job& j){
-  fs::path script = fs::path(htmlDir()) / preprocessScript(j.algorithm);
-  std::vector<char*> argv;
-  argv.push_back(const_cast<char*>("bash"));
-  argv.push_back(const_cast<char*>(script.c_str()));
-  for(const auto& a : j.args) argv.push_back(const_cast<char*>(a.c_str()));
-  argv.push_back(nullptr);
-
-  pid_t pid = fork();
-  if(pid < 0) return 127;
-  if(pid == 0){
-    setpgid(0, 0);            // own group so cancel kills bash + the tool it spawned
-    execvp("bash", argv.data());
-    _exit(127);
-  }
-  g_childPid = pid;
-  g_childKill = false;
-
-  int st = 0; bool termSent = false;
-  auto graceStart = std::chrono::steady_clock::now();
-  while(waitpid(pid, &st, WNOHANG) == 0){
-    if(g_childKill.load()){
-      if(!termSent){ kill(-pid, SIGTERM); termSent = true; graceStart = std::chrono::steady_clock::now(); }
-      else if(std::chrono::duration<double>(std::chrono::steady_clock::now() - graceStart).count() > 3.0)
-        kill(-pid, SIGKILL);
-    }
-    usleep(100 * 1000);
-  }
-  g_childPid = 0;
-  return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+// Run one preprocessing job in-process via the src/post_gpu entry points; returns the exit code.
+static int runPreprocess(const Job& j){
+  if(j.algorithm == "process_cdi")      return runProcessCdi(j.args);
+  if(j.algorithm == "process_ptycho")   return runProcessPtycho(j.args);
+  if(j.algorithm == "process_ssptycho") return runProcessSsptycho(j.args);
+  return 127;
 }
 
 // One job at a time: the GPU is a serial resource. Job output goes to its log file.
@@ -254,12 +225,8 @@ static void jobRunner(){
       g_busy = true;
       g_released = false;
     }
-    if(!isPreprocess(j.algorithm)){
-      useGpu(g_gpu); // worker threads start on device 0 — bind every job explicitly
-      fmt::println("[job {}] running: {} {}", j.id, j.algorithm, j.config);
-    } else {
-      fmt::println("[job {}] running: {} {}", j.id, j.algorithm, preprocessScript(j.algorithm));
-    }
+    useGpu(g_gpu); // worker threads start on device 0 — bind every job explicitly (preprocess is in-process CUDA too)
+    fmt::println("[job {}] running: {} {}", j.id, j.algorithm, isPreprocess(j.algorithm) ? "(args)" : j.config);
     auto t0 = std::chrono::steady_clock::now();
 
     int logfd = open(j.logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -270,9 +237,9 @@ static void jobRunner(){
     bool changed = false;
     int code = 0;
     try {
-      // preprocess cwd = html dir (job.workdir) so the script's relative `source myenv.sh` resolves
+      // job cwd = html dir (job.workdir) so relative dataset paths resolve
       if(!j.workdir.empty()){ saved = fs::current_path(); fs::current_path(j.workdir); changed = true; }
-      code = isPreprocess(j.algorithm) ? runChildJob(j) : runOne(j);
+      code = isPreprocess(j.algorithm) ? runPreprocess(j) : runOne(j);
     } catch(const JobCancelled&){
       fmt::println("[job {}] cancelled", j.id);
       code = 1;
@@ -294,12 +261,13 @@ static void jobRunner(){
     std::lock_guard<std::mutex> lk(g_mtx);
     Job& jj = g_jobs[j.id - 1];
     jj.exitCode = code;
-    bool canc = isPreprocess(j.algorithm) ? g_childKill.load() : jobctl::cancelled();
+    bool canc = jobctl::cancelled();
     jj.status = canc ? "cancelled" : ((code == 0) ? "done" : "failed");
     jj.endedAt = (long long)time(nullptr);
     jj.durationS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     g_busy = false;
     g_lastFinish = (long long)time(nullptr);
+    g_state_cv.notify_all(); // wake long-poll watchers: this job just reached a terminal state
     fmt::println("[job {}] {} (exit {}, {:.2f}s)", j.id, jj.status, jj.exitCode, jj.durationS);
   }
 }
@@ -355,7 +323,7 @@ static void handleClient(int fd){
       close(fd); return;
     }
 
-    if(isPreprocess(algo)){ // preprocess: bash script + argv array, no config/workpath needed
+    if(isPreprocess(algo)){ // preprocess: in-process job from an argv array, no config/workpath needed
       std::vector<std::string> args;
       if(!jsonArgs(body, args) || args.empty()){
         sendResponse(fd, 400, "Bad Request", R"({"error":"preprocess job needs a non-empty \"args\" string array"})");
@@ -370,11 +338,6 @@ static void handleClient(int fd){
         close(fd); return;
       }
       std::string hd = htmlDir();
-      fs::path script = fs::path(hd) / preprocessScript(algo);
-      if(!fs::is_regular_file(script)){
-        sendResponse(fd, 500, "Internal Server Error", fmt::format(R"({{"error":"preprocess script missing: {}"}})", script.string()));
-        close(fd); return;
-      }
       std::string resp;
       {
         std::lock_guard<std::mutex> lk(g_mtx);
@@ -382,8 +345,8 @@ static void handleClient(int fd){
         j.id = (int)g_jobs.size() + 1;
         j.algorithm = algo;
         j.args = args;
-        j.workdir = hd; // child cwd: html dir, so the script's relative `source myenv.sh` resolves
-        j.logPath = hd + "/job_" + std::to_string(j.id) + "_" + algo + ".log";
+        j.workdir = hd; // cwd base: html dir, so the job's relative dataset paths resolve
+        j.logPath = hd + "/" + algo + ".log"; // single per-algo log; O_TRUNC overwrites each run
         g_jobs.push_back(j);
         g_queue.push(j);
         resp = jobJson(j);
@@ -428,7 +391,8 @@ static void handleClient(int fd){
       j.algorithm = algo;
       j.config = cfgPath;
       j.workdir = workdir;
-      j.logPath = workdir + "/job_" + std::to_string(j.id) + "_" + algo + ".log";
+      g_streamReady[workdir] = false; // fresh job: wait for its own stream socket
+      j.logPath = workdir + "/" + algo + ".log"; // single per-algo log; O_TRUNC overwrites each run
       g_jobs.push_back(j);
       g_queue.push(j);
       resp = jobJson(j);
@@ -448,13 +412,59 @@ static void handleClient(int fd){
   }
 
   if(method == "GET" && path.rfind("/jobs/", 0) == 0){
-    int id = std::atoi(path.c_str() + 6);
-    std::lock_guard<std::mutex> lk(g_mtx);
-    if(id >= 1 && (size_t)id <= g_jobs.size()){
-      sendResponse(fd, 200, "OK", jobJson(g_jobs[id - 1]));
-    } else {
+    std::string rest = path.substr(6);                    // "<id>" or "<id>/wait"
+    size_t slash = rest.find('/');
+    bool wait = (slash != std::string::npos && rest.substr(slash + 1) == "wait");
+    int id = std::atoi(rest.c_str());
+    std::unique_lock<std::mutex> lk(g_mtx);
+    if(id < 1 || (size_t)id > g_jobs.size()){
       sendResponse(fd, 404, "Not Found", R"({"error":"no such job"})");
+      close(fd); return;
     }
+    if(wait){ // long-poll: block until this job is terminal or WAIT_TIMEOUT_S elapses
+      auto term = [](const Job& j){ return j.status == "done" || j.status == "failed" || j.status == "cancelled"; };
+      g_state_cv.wait_for(lk, std::chrono::seconds(WAIT_TIMEOUT_S), [&]{ return term(g_jobs[id - 1]); });
+    }
+    sendResponse(fd, 200, "OK", jobJson(g_jobs[id - 1]));
+    close(fd); return;
+  }
+
+  if(method == "GET" && path.rfind("/stream_wait", 0) == 0){ // GET /stream_wait?workdir=<W>
+    std::string wd;
+    size_t q = path.find('?');
+    if(q != std::string::npos){
+      std::string qs = path.substr(q + 1);
+      size_t kp = qs.find("workdir=");
+      if(kp != std::string::npos){
+        wd = qs.substr(kp + 8);
+        size_t amp = wd.find('&');
+        if(amp != std::string::npos) wd = wd.substr(0, amp);
+      }
+    }
+    // decode the rawurlencode'd workdir (%XX) back to a real path
+    auto hx = [](char c)->int { return isdigit((unsigned char)c) ? c - '0' : tolower((unsigned char)c) - 'a' + 10; };
+    std::string wdc;
+    for(size_t i = 0; i < wd.size(); ){
+      if(wd[i] == '%' && i + 2 < wd.size()){ wdc += (char)((hx(wd[i+1]) << 4) | hx(wd[i+2])); i += 3; }
+      else { wdc += wd[i]; ++i; }
+    }
+    try { wdc = fs::canonical(wdc).string(); } catch(...) {}
+    std::unique_lock<std::mutex> lk(g_mtx);
+    int jidx = -1;
+    for(size_t i = 0; i < g_jobs.size(); i++) if(g_jobs[i].workdir == wdc) jidx = (int)i; // last match wins: latest job for this workdir
+    auto term = [](const Job& j){ return j.status == "done" || j.status == "failed" || j.status == "cancelled"; };
+    if(jidx >= 0){ // block until the stream socket is signalled ready, or this job reaches a terminal state
+      g_state_cv.wait_for(lk, std::chrono::seconds(STREAM_WAIT_TIMEOUT_S), [&]{
+        auto it = g_streamReady.find(wdc);
+        return (it != g_streamReady.end() && it->second) || term(g_jobs[jidx]);
+      });
+    }
+    bool ready = false;
+    auto it = g_streamReady.find(wdc);
+    if(it != g_streamReady.end()) ready = it->second;
+    std::string status = (jidx >= 0) ? g_jobs[jidx].status : std::string("none");
+    std::string body = std::string("{\"ready\":") + (ready ? "true" : "false") + ",\"status\":\"" + status + "\"}";
+    sendResponse(fd, 200, "OK", body);
     close(fd); return;
   }
 
@@ -469,16 +479,11 @@ static void handleClient(int fd){
       } else {
         Job& jc = g_jobs[id - 1];
         if(jc.status == "running"){
-          if(isPreprocess(jc.algorithm)){
-            g_childKill = true; // runChildJob escalates SIGTERM -> SIGKILL on the child group
-            pid_t p = g_childPid.load();
-            if(p > 0) kill(-p, SIGTERM);
-          } else {
-            jobctl::requestCancel();
-          }
+          jobctl::requestCancel();
           sendResponse(fd, 200, "OK", fmt::format(R"({{"id":{},"status":"cancelling"}})", id));
         } else if(jc.status == "queued"){
           jc.status = "cancelled"; // jobRunner skips it at dequeue time
+          g_state_cv.notify_all(); // wake long-poll watchers waiting on this queued job
           sendResponse(fd, 200, "OK", fmt::format(R"({{"id":{},"status":"cancelled"}})", id));
         } else {
           sendResponse(fd, 409, "Conflict", fmt::format(R"({{"error":"job {} is {}"}})", id, jc.status.c_str()));
@@ -504,6 +509,12 @@ int main(int argc, char** argv){
     else if(std::strcmp(argv[i], "--idle-sec") == 0 && i + 1 < argc) g_idleSec = std::atoi(argv[++i]);
   }
 
+  // Single-instance guard: socket file present -> another server (or stale) -> quit
+  if(access(sockPath.c_str(), F_OK) == 0){
+    fmt::println("socket {} already exists - quitting", sockPath);
+    return 0;
+  }
+
   g_numGpus = gpuCount(); // pick the most idle GPU at startup (policy lives in src/gpu)
   if(g_numGpus > 0){
     g_gpu = pickIdleGpu();
@@ -511,6 +522,15 @@ int main(int argc, char** argv){
   }
   std::signal(SIGPIPE, SIG_IGN);
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+
+  // videoWriter calls this from the job worker thread when it creates cdixx_stream.sock; cwd there
+  // is the job workdir, so key readiness by it and wake any /stream_wait watchers.
+  g_streamReadyHook = +[](const char* sockPath){
+    (void)sockPath;
+    std::string wd = fs::current_path().string();
+    { std::lock_guard<std::mutex> lk(g_mtx); g_streamReady[wd] = true; }
+    g_state_cv.notify_all();
+  };
 
   std::thread(jobRunner).detach();
   std::thread(idleWatchdog).detach();
@@ -520,7 +540,6 @@ int main(int argc, char** argv){
   sockaddr_un addr{};
   addr.sun_family = AF_UNIX;
   std::strncpy(addr.sun_path, sockPath.c_str(), sizeof(addr.sun_path) - 1);
-  unlink(sockPath.c_str()); // stale socket from a dead run
   if(bind(s, (sockaddr*)&addr, sizeof(addr)) < 0){ fmt::println("bind {}: {}", sockPath, strerror(errno)); return 1; }
   chmod(sockPath.c_str(), 0666); // php-fpm (www-data) must be able to connect
   if(listen(s, 16) < 0){ fmt::println("listen: {}", strerror(errno)); return 1; }

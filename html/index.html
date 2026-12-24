@@ -56,20 +56,7 @@
                         <a id="showpath">No working folder selected</a>
                     </div>
                     
-                    <!-- GPU Selection -->
-                    <div class="layui-form-item">
-                        <label class="layui-form-label">Select GPU</label>
-                        <div class="layui-input-inline" style="width: 100px;">
-                            <div class="autocomplete">
-                                <input type="text" autocomplete="off" placeholder="0" id="iGPU" class="layui-input" value="0">
-                            </div>
-                        </div>
-                        <div class="layui-input-inline">
-                            <button class="layui-btn layui-btn-warm" id="selGPU_btn">
-                                <i class="layui-icon layui-icon-set"></i> Confirm GPU
-                            </button>
-                        </div>
-                    </div>
+
                     
                     <!-- Experiment Note Section -->
                     <div class="subsection-title">Experiment Notes</div>
@@ -283,7 +270,23 @@
                             </div>
                         </div>
                     </div>
-                    
+
+                    <!-- Live Monochromatization Stream + Log (side-by-side, mirrors CDI) -->
+                    <div class="subsection-title">Live Monochromatization</div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 10px 0; aspect-ratio: 2/1;">
+                        <div style="display: flex; flex-direction: column; overflow: hidden; background: #000; border-radius: 10px; min-height: 0;">
+                            <div class="live-stream-header" style="padding: 8px 12px; background: rgba(255,255,255,0.1); flex-shrink: 0;">
+                                <span style="display: flex; align-items: center;">
+                                    <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f44336; margin-right: 8px;" id="monoStreamStatus"></span>
+                                    Mono Live Stream
+                                </span>
+                            </div>
+                            <img id="monoStream" style="width: 100%; flex: 1; object-fit: contain; display: none; min-height: 0;" alt="Live stream">
+                            <video id="monoVideo" style="width: 100%; flex: 1; object-fit: contain; display: block; min-height: 0;" autoplay loop muted controls></video>
+                        </div>
+                        <div class="log-container" id="monolog" style="overflow-y: auto; max-height: none; margin: 0; border-radius: 6px; min-height: 0;">No log available</div>
+                    </div>
+
                     <!-- Monochromatization Results -->
                     <div class="subsection-title">Monochromatization Results</div>
                     <div class="image-container">
@@ -293,17 +296,6 @@
                     </div>
                     <div class="embed-container">
                         <embed id="residual" type="application/pdf" width="100%" height="320" src="about:blank">
-                    </div>
-                    
-                    <!-- CDI Reconstruction Section -->
-                    <!-- Monochromatization Log -->
-                    <div class="layui-collapse" lay-filter="log-collapse">
-                        <div class="layui-colla-item">
-                            <h2 class="layui-colla-title">Monochromatization Log</h2>
-                            <div class="layui-colla-content">
-                                <div class="log-container" id="monolog">No log available</div>
-                            </div>
-                        </div>
                     </div>
                     
                     <div class="section-title">CDI Reconstruction</div>
@@ -332,18 +324,7 @@
                             </div>
                         </div>
                     </div>
-                    
-                    <!-- CDI Results -->
-                    <div class="subsection-title">CDI Reconstruction Results</div>
-                    <div class="image-container">
-                        <img id="recon_input" width="240" alt="CDI input">
-                        <img id="recon" width="240" alt="CDI reconstruction intensity">
-                        <img id="recon_phase" width="240" alt="CDI reconstruction phase">
-                    </div>
-                    <div class="embed-container">
-                        <embed id="prtf_plt" type="application/pdf" width="100%" height="320" src="about:blank">
-                    </div>
-                    
+
                     <!-- Live Stream + Log (side-by-side) -->
                     <div class="subsection-title">Live Reconstruction</div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 10px 0; aspect-ratio: 2/1;">
@@ -358,6 +339,17 @@
                             <video id="cdixxVideo" style="width: 100%; flex: 1; object-fit: contain; display: block; min-height: 0;" autoplay loop muted controls></video>
                         </div>
                         <div class="log-container" id="cdilog" style="overflow-y: auto; max-height: none; margin: 0; border-radius: 6px; min-height: 0;">No log available</div>
+                    </div>
+
+                    <!-- CDI Results -->
+                    <div class="subsection-title">CDI Reconstruction Results</div>
+                    <div class="image-container">
+                        <img id="recon_input" width="240" alt="CDI input">
+                        <img id="recon" width="240" alt="CDI reconstruction intensity">
+                        <img id="recon_phase" width="240" alt="CDI reconstruction phase">
+                    </div>
+                    <div class="embed-container">
+                        <embed id="prtf_plt" type="application/pdf" width="100%" height="320" src="about:blank">
                     </div>
 
 

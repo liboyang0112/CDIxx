@@ -2,7 +2,7 @@
 const url_cmd = "runcommand.php";
 const url_jobs = "api_jobs.php";
 
-// Preprocessing via the job server: submit a script job, poll until finished, return {status, logContent, ...}.
+// Preprocessing via the job server: submit an in-process job, then long-poll (wait=1) until it finishes.
 async function runPreprocessJob(job, args) {
     const resp = await fetch(url_jobs, {
         method: 'POST',
@@ -11,9 +11,10 @@ async function runPreprocessJob(job, args) {
     });
     const j = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(j.error || ('HTTP ' + resp.status));
-    for (let t = 0; t < 900; t++) { // up to ~15 min
-        await new Promise(r => setTimeout(r, 1000));
-        const st = await (await fetch(url_jobs + '?id=' + j.id)).json();
+    // long-poll: each request is held by the server until the job's state changes and wakes at completion.
+    const t0 = Date.now();
+    while (Date.now() - t0 < 900000) { // up to ~15 min
+        const st = await (await fetch(url_jobs + '?id=' + j.id + '&wait=1')).json();
         if (st.status === 'done' || st.status === 'failed' || st.status === 'cancelled') return st;
     }
     throw new Error('preprocess job timed out');
@@ -146,7 +147,6 @@ function saveTextToFile(buttonID, filename, contentId) {
             });
             const data = await response.text();
             button.disabled = false;
-            console.log(data);
             showNotification('File saved successfully', 'success');
         } catch (error) {
             button.disabled = false;
@@ -168,7 +168,6 @@ function saveTextToWorkingDir(buttonID, filename, contentId, basePath = repo) {
             });
             const data = await response.text();
             button.disabled = false;
-            console.log(data);
             showNotification('File saved to working directory', 'success');
         } catch (error) {
             button.disabled = false;
@@ -186,7 +185,6 @@ async function saveConfig(filename, contentId) {
             method: 'POST',
             body: content
         });
-        console.log('Auto-saved ' + filename);
     } catch (e) {
         console.warn('Failed to auto-save ' + filename + ':', e);
     }
@@ -533,43 +531,71 @@ function applyTransform() {
 }
 
 // ==================== Shared Polling & Streaming ====================
-let _pollInterval = null;
+let _pollAbort = null;
+const _sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function startPolling(workdir, type, logElId, onComplete) {
     stopPolling();
-    const startTime = Date.now();
-    const doPoll = async () => {
+    const ctrl = new AbortController();
+    _pollAbort = ctrl;
+    const wd = encodeURIComponent(workdir), tp = encodeURIComponent(type);
+
+    // STREAM concern — deliver the job log as it is written. Pure delivery: this loop never decides
+    // whether the job is done; it appends bytes until the stream ends or we are aborted.
+    (async () => {
         try {
-            const resp = await fetch(`api_jobs.php?workdir=${encodeURIComponent(workdir)}&type=${type}&_t=${Date.now()}`);
+            const resp = await fetch(`log_stream.php?workdir=${wd}&type=${tp}&_t=${Date.now()}`, { signal: ctrl.signal });
             if (!resp.ok) return;
-            const data = await resp.json();
-            if (data.error) return;
-
             const logEl = document.getElementById(logElId);
-            if (logEl && data.log && logEl.innerText !== data.log) {
-                const atBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 20;
-                logEl.innerText = data.log;
-                if (atBottom) logEl.scrollTop = logEl.scrollHeight;
-            }
-
-            // Grace period: ignore "not running" for first 5s (PID file write race on slow FS)
-            if (data.running === false && Date.now() - startTime > 5000) {
-                stopPolling();
-                if (onComplete) onComplete();
+            if (logEl) logEl.textContent = '';
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder();
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (logEl && value) {
+                    const text = decoder.decode(value, { stream: true });
+                    const atBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 20;
+                    logEl.appendChild(document.createTextNode(text));
+                    if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+                }
             }
         } catch (e) {
-            console.error('Polling error:', e);
+            if (!ctrl.signal.aborted) console.error('Log stream error:', e);
         }
-    };
-    doPoll();
-    _pollInterval = setInterval(doPoll, 2000);
+    })();
+
+    // JOB concern — completion is answered by the server, not by the stream. wait=1 is a notify-driven
+    // long-poll: it holds until the job's state changes and wakes instantly at completion. Re-issue only
+    // when it comes back still-running (a state change or the 5s cap) — no fixed interval.
+    (async () => {
+        while (!ctrl.signal.aborted) {
+            try {
+                const st = await fetch(`api_jobs.php?workdir=${wd}&type=${tp}&wait=1&_t=${Date.now()}`, { signal: ctrl.signal });
+                if (!st.ok) { await _sleep(700); continue; }
+                const data = await st.json();
+                if (data.running === false) {          // server reports a terminal state
+                    const logEl = document.getElementById(logElId);
+                    if (logEl && typeof data.log === 'string' && data.log.length) {
+                        logEl.textContent = data.log;  // full log guaranteed, even if streaming lost the race on fast jobs
+                        logEl.scrollTop = logEl.scrollHeight;
+                    }
+                    stopPolling();
+                    if (onComplete) onComplete();
+                    return;
+                }
+                // still running: re-issue immediately (notify-driven)
+            } catch (e) {
+                if (ctrl.signal.aborted) return;
+                console.error('Job status error:', e);
+                await _sleep(1000);
+            }
+        }
+    })();
 }
 
 function stopPolling() {
-    if (_pollInterval) {
-        clearInterval(_pollInterval);
-        _pollInterval = null;
-    }
+    if (_pollAbort) { _pollAbort.abort(); _pollAbort = null; }
 }
 
 function connectMJPEGStream(imgId, videoId, sockPath) {
@@ -624,10 +650,11 @@ const MAX_BEHIND_SECS = 10;
 function isAnyJobRunning() {
     return (window.reconstructionState?.isRunning) ||
            (window.cdiIsRunning) ||
+           (window.monoIsRunning) ||
            (window.ptychoIsRunning);
 }
 
-function connectFMP4Stream(imgId, videoId, sockPath) {
+function connectFMP4Stream(imgId, videoId, sockPath, statusId = 'streamStatus') {
     const img = document.getElementById(imgId);
     const videoEl = document.getElementById(videoId);
     if (!videoEl) return;
@@ -643,15 +670,6 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
     videoEl.pause();
     videoEl.removeAttribute('src');
     videoEl.load();
-
-    // Diagnostic: log video state when it stalls
-    videoEl.addEventListener('waiting', () => {
-        if (state.stopped || !state.sourceBuffer) return;
-        const buf = state.sourceBuffer.buffered;
-        const ranges = [];
-        for (let i = 0; i < buf.length; i++) ranges.push(`[${buf.start(i).toFixed(2)},${buf.end(i).toFixed(2)}]`);
-        console.log(`[waiting] t=${videoEl.currentTime.toFixed(3)} paused=${videoEl.paused} readyState=${videoEl.readyState} buffered=${ranges.join(' ')} segCount=${state.segCount}`);
-    });
 
     const url = 'live.php?sock=' + encodeURIComponent(sockPath);
 
@@ -690,15 +708,11 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
         const buf = state.sourceBuffer.buffered;
         if (buf.length === 0) { state.lastTime = videoEl.currentTime; return; }
         const liveEdge = buf.end(buf.length - 1);
-        const ranges = [];
-        for (let i = 0; i < buf.length; i++) ranges.push(`[${buf.start(i).toFixed(2)},${buf.end(i).toFixed(2)}]`);
-        console.log(`[monitor] t=${videoEl.currentTime.toFixed(3)} paused=${videoEl.paused} rs=${videoEl.readyState} buffered=${ranges.join(' ')} liveEdge=${liveEdge.toFixed(2)} lastTime=${state.lastTime.toFixed(3)} segCount=${state.segCount} pending=${state.pendingData.length}`);
 
         // Buffer stuck detection
         if (state.segCount > 30 && liveEdge <= state.lastLiveEdge + 0.5) {
             state.stuckCount++;
             if (state.stuckCount >= 2) {
-                console.log('[stuck] buffer not growing, forcing reconnect');
                 if (state.reader) state.reader.cancel().catch(() => {});
             }
         } else {
@@ -711,19 +725,10 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
             videoEl.currentTime = buf.start(0);
         }
 
-        // Live-edge sync: if video is too far behind live edge, seek forward
-        if (!videoEl.paused && liveEdge - videoEl.currentTime > MAX_BEHIND_SECS) {
-            videoEl.currentTime = liveEdge - 2;
-        }
-
-        // Stall detection: video not advancing and buffer has data ahead
-        if (!videoEl.paused && videoEl.currentTime <= state.lastTime + 0.1) {
-            if (liveEdge > videoEl.currentTime + 0.3) {
-                // Hard seek near live edge — for live stream always show latest
-                videoEl.currentTime = liveEdge - 0.5;
-                videoEl.play().catch(() => {});
-            }
-        }
+        // Play from the beginning: never jump forward to the live edge. The seek
+        // above (:722) already pulls playback back to buffered.start(0) if it fell
+        // before the buffer; appendSegment's nudge resumes play(). So we do nothing
+        // here — seeking forward would skip the opening frames.
         state.lastTime = videoEl.currentTime;
     }, 2000);
 
@@ -753,12 +758,6 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
                         videoEl.play().catch(() => {});
                     }
                 }
-            }
-            if (state.segCount <= 5 || state.segCount % 10 === 0) {
-                const buf = state.sourceBuffer.buffered;
-                const ranges = [];
-                for (let i = 0; i < buf.length; i++) ranges.push(`[${buf.start(i).toFixed(2)},${buf.end(i).toFixed(2)}]`);
-                console.log(`[append#${state.segCount}] video.t=${videoEl.currentTime.toFixed(3)} paused=${videoEl.paused} rs=${videoEl.readyState} buffered=${ranges.join(' ')} pending=${state.pendingData.length}`);
             }
             if (state.pendingData.length > 0) {
                 appendSegment(state.pendingData.shift());
@@ -813,7 +812,7 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
             if (!mimeType) return;
             state.sourceBuffer = state.mediaSource.addSourceBuffer(mimeType);
             state.ready = true;
-            const statusEl = document.getElementById('streamStatus');
+            const statusEl = document.getElementById(statusId);
             if (statusEl) statusEl.style.background = '#4caf50';
             videoEl.play().catch(() => {});
             if (state.pendingData.length > 0) appendSegment(state.pendingData.shift());
@@ -824,16 +823,13 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
         if (state.stopped) return;
         // Only connect when job is running
         if (!isAnyJobRunning()) {
-            console.log('[fmp4] connect: job not running, retry in 2s');
             state.connectTimer = setTimeout(connect, 2000);
             return;
         }
 
         try {
-            console.log('[fmp4] connect: fetching', url);
             const resp = await fetch(url + '&t=' + Date.now());
             if (!resp.ok) {
-                console.log('[fmp4] connect: HTTP', resp.status, 'retry in 2s');
                 state.connectTimer = setTimeout(connect, 2000);
                 return;
             }
@@ -865,7 +861,6 @@ function connectFMP4Stream(imgId, videoId, sockPath) {
 
             // Read init segment
             if (!await ensure(4)) {
-                console.log('[fmp4] connect: empty response (init not ready), retry in 2s');
                 state.connectTimer = setTimeout(connect, 2000);
                 return;
             }
@@ -987,15 +982,11 @@ function setupHLSStream(videoElementId, streamUrl, latencyElementId = null, stat
     hls.attachMedia(video);
     
     hls.on(Hls.Events.MANIFEST_PARSED, function() {
-      console.log('[HLS] Manifest parsed, attempting play');
       if (statusEl) {
         statusEl.style.background = '#4caf50';
         statusEl.style.animation = 'none';
       }
-      video.play().catch(err => {
-        console.warn('[HLS] Autoplay blocked:', err);
-        // Show play button hint if needed
-      });
+      video.play().catch(() => {});
     });
     
     hls.on(Hls.Events.ERROR, function(event, data) {
@@ -1043,7 +1034,7 @@ function setupHLSStream(videoElementId, streamUrl, latencyElementId = null, stat
         statusEl.style.background = '#4caf50';
         statusEl.style.animation = 'none';
       }
-      video.play().catch(e => console.log('Safari autoplay:', e));
+      video.play().catch(() => {});
     }, { once: true });
   } else {
     console.error('HLS not supported in this browser');
@@ -1069,7 +1060,6 @@ document.addEventListener('DOMContentLoaded', function() {
     listFiles("cd " + repo + " ; find * -maxdepth 0 -type d 2>/dev/null")
         .then(data => {
             autoFillDictionary["path"] = data;
-            console.log('Paths loaded:', data);
         })
         .catch(error => {
             console.error('Error loading paths:', error);

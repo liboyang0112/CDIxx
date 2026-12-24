@@ -216,30 +216,82 @@ document.getElementById("compute_prtf")?.addEventListener('click', async () => {
 });
 
 document.getElementById("monochrome_btn")?.addEventListener('click', async () => {
+    const btn = document.getElementById('monochrome_btn');
     const path = repo + workpath + "/";
 
-    await saveConfig('pulse.cfg', 'monoconfig');
-
-    try {
-        setLoading('monochrome_btn');
-        const response = await fetch(url_cmd, { method: 'POST', body: `./runPulseGen.sh ${path}` });
-        const data = await response.text();
-
-        document.getElementById('monolog').innerText = data;
-        const timestamp = getTimestamp();
-        document.getElementById('logimg').src = path + "mergedlog0.jpg?t=" + timestamp;
-        document.getElementById('solved').src = path + "solvedlog0.jpg?t=" + timestamp;
-        document.getElementById('residual').src = path + "residual_iter_pulseGen.pdf?t=" + timestamp;
-        document.getElementById('residual_img').src = path + "residual_pulseGen.jpg?t=" + timestamp;
-        document.getElementById('spectrum_plt').src = path + "spectra.pdf?t=" + timestamp + "#toolbar=0";
-
-        clearLoading('monochrome_btn');
-        showNotification('Monochromatization completed', 'success');
-    } catch (error) {
-        clearLoading('monochrome_btn');
-        showNotification('Error during monochromatization: ' + error, 'error');
+    // === TERMINATE MODE ===
+    if (window.monoIsRunning) {
+        try {
+            stopPolling();
+            document.getElementById('monoStreamStatus').style.background = '#f44336';
+            const res = await fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', workdir: repo + workpath, type: 'mono' }) });
+            if (!res.ok) throw new Error('cancel failed');
+            showNotification('Termination requested — job stops at next iteration', 'success');
+        } catch (err) {
+            showNotification('Termination error (process may have already finished)', 'warning');
+        } finally {
+            btn.innerHTML = '<i class="layui-icon layui-icon-play"></i> Run Monochromatization';
+            window.monoIsRunning = false;
+            showFallbackVideoMJPEG('monoStream', 'monoVideo', repo + workpath + '/recon_mono.mp4');
+        }
+        return;
     }
+
+    // === START MODE ===
+    await saveConfig('pulse.cfg', 'monoconfig');
+    window.monoIsRunning = true;
+    btn.innerHTML = '<i class="layui-icon layui-icon-close"></i> Terminate Monochromatization';
+
+    fetch('api_jobs.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job: 'mono', workpath: path }) })
+        .then(async resp => {
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+            return data;
+        })
+        .then(data => {
+            document.getElementById('monolog').innerText = `Job #${data.id} queued on recon server`;
+            startPolling(repo + workpath, 'mono', 'monolog', onMonoComplete);
+        })
+        .catch(err => {
+            console.error('mono start error:', err);
+            stopPolling();
+            window.monoIsRunning = false;
+            btn.innerHTML = '<i class="layui-icon layui-icon-play"></i> Run Monochromatization';
+            showFallbackVideoMJPEG('monoStream', 'monoVideo', repo + workpath + '/recon_mono.mp4');
+            showNotification('Failed to start monochromatization', 'error');
+        });
+
+    showNotification('Monochromatization started! Live stream connecting...', 'success');
+
+    const sockPath = repo + workpath + '/cdixx_stream.sock';
+    connectFMP4Stream('monoStream', 'monoVideo', sockPath, 'monoStreamStatus');
 });
+
+function onMonoComplete() {
+    const btn = document.getElementById('monochrome_btn');
+    if (btn) btn.innerHTML = '<i class="layui-icon layui-icon-play"></i> Run Monochromatization';
+    window.monoIsRunning = false;
+    document.getElementById('monoStreamStatus').style.background = '#f44336';
+
+    // post-job step: regenerate the gnuplot residual + spectrum PDFs from mono's output
+    const path = repo + workpath + "/";
+    fetch(url_cmd, { method: 'POST', body: `./runPulseGnuplot.sh ${path}` })
+        .then(() => {
+            const timestamp = Date.now();
+            document.getElementById('logimg').src = path + "mergedlog0.jpg?t=" + timestamp;
+            document.getElementById('solved').src = path + "solvedlog0.jpg?t=" + timestamp;
+            document.getElementById('residual_img').src = path + "residual_pulseGen.jpg?t=" + timestamp;
+            document.getElementById('residual').src = path + "residual_iter_pulseGen.pdf?t=" + timestamp + "#toolbar=0";
+            document.getElementById('spectrum_plt').src = path + "spectra.pdf?t=" + timestamp + "#toolbar=0";
+            showFallbackVideoMJPEG('monoStream', 'monoVideo', repo + workpath + '/recon_mono.mp4');
+            showNotification('Monochromatization completed', 'success');
+        })
+        .catch(err => {
+            console.error('mono post-step error:', err);
+            showFallbackVideoMJPEG('monoStream', 'monoVideo', repo + workpath + '/recon_mono.mp4');
+            showNotification('Monochromatization completed (plot step failed)', 'warning');
+        });
+}
 
 // ==================== CDI Reconstruction ====================
 document.getElementById("cdi_btn")?.addEventListener('click', async () => {
@@ -313,16 +365,7 @@ function onCDIComplete() {
     showNotification('CDI reconstruction completed', 'success');
 }
 
-// ==================== GPU Selection ====================
-document.getElementById("selGPU_btn")?.addEventListener('click', async () => {
-    const cmd = `echo export CUDA_VISIBLE_DEVICES=${document.getElementById('iGPU').value} > selectGPU.sh`;
-    try {
-        await fetch(url_cmd, { method: 'POST', body: cmd });
-        showNotification('GPU selection saved', 'success');
-    } catch (error) {
-        showNotification('Error setting GPU: ' + error, 'error');
-    }
-});
+
 
 // ==================== Save Configuration Files ====================
 saveTextToWorkingDir("savepulse", "pulse.cfg", "monoconfig");
@@ -360,6 +403,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const videoEl = document.getElementById('cdixxVideo');
         videoEl.src = repo + workpath + '/recon_object.mp4';
+        const monoVideoEl = document.getElementById('monoVideo');
+        if (monoVideoEl) monoVideoEl.src = repo + workpath + '/recon_mono.mp4';
         loadProcessImages();
     }
 });

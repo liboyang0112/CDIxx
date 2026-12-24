@@ -36,7 +36,12 @@ extern void  nvencDestroy(void* ctx);
 #define TIMESCALE      90000
 #define MAX_CLIENTS    4
 #define MAX_STREAM_BUF (50 * 1024 * 1024)
+#define MAX_SEND_BUF (64 * 1024 * 1024)
 #define IO_BUF_SIZE    (64 * 1024)
+
+// Set by server_run to be signalled when the fMP4 stream socket is created; null in CLI builds,
+// so the call at creation time is a no-op there. See util/server.cpp onStreamReady wiring.
+void (*g_streamReadyHook)(const char* sockPath) = nullptr;
 
 // ---------------------------------------------------------------------------
 // In-memory buffer for the fMP4 muxer
@@ -89,6 +94,8 @@ static int membuf_read_cb(void* op, uint8_t* buf, int size) { (void)op;(void)buf
 // ---------------------------------------------------------------------------
 // Handle
 // ---------------------------------------------------------------------------
+struct vclient { int fd; int active; int pending; uint8_t* snd; size_t snd_len, snd_off, snd_cap; };
+
 struct video {
   // NVENC
   void* encoder;
@@ -109,8 +116,9 @@ struct video {
   char sock_path[108];
   int server_fd;
   pthread_t accept_thread;
+  pthread_t sender_thread;
   volatile int streaming;
-  struct { int fd; int active; } clients[MAX_CLIENTS];
+  struct vclient clients[MAX_CLIENTS];
   pthread_mutex_t lock;
   AVFormatContext* smuxer;      // fragmented mp4 over the MemBuf
   AVPacket* spkt;
@@ -212,22 +220,60 @@ static uint32_t be32(uint32_t v) {
   return ((v&0xFF000000u)>>24)|((v&0x00FF0000u)>>8)|((v&0x0000FF00u)<<8)|((v&0x000000FFu)<<24);
 }
 
-static int write_full(int fd, const void* buf, size_t n) {
-  size_t t=0;
-  while(t<n){
-    ssize_t w=write(fd,(const char*)buf+t,n-t);
-    if(w<0){
-      if(errno==EINTR)continue;
-      if(errno==EAGAIN||errno==EWOULDBLOCK){
-        struct pollfd p={.fd=fd,.events=POLLOUT,.revents=0};
-        if(poll(&p,1,2000)<=0)return -1;
-        continue;
-      }
-      return -1;
-    }
-    t+=(size_t)w;
+static void drop_client(struct video* v, int i) {
+  close(v->clients[i].fd);
+  v->clients[i].active = 0;
+  v->clients[i].pending = 0;
+  free(v->clients[i].snd);
+  v->clients[i].snd = NULL;
+  v->clients[i].snd_len = v->clients[i].snd_off = v->clients[i].snd_cap = 0;
+}
+
+// Queue [4-byte BE size][data] for client i. Never blocks: the encode loop only
+// enqueues; sender_fn drains to the socket. Client dropped if backlog > MAX_SEND_BUF.
+static int enqueue(struct video* v, int i, const uint8_t* data, int len) {
+  struct vclient* c = &v->clients[i];
+  size_t need = (size_t)4 + len;
+  if ((c->snd_len - c->snd_off) + need > MAX_SEND_BUF) { drop_client(v, i); return -1; }
+  if (c->snd_len + need > c->snd_cap) {
+    size_t nc = c->snd_cap ? c->snd_cap * 2 : (1 << 20);
+    while (nc < c->snd_len + need) nc *= 2;
+    uint8_t* nb = (uint8_t*)realloc(c->snd, nc);
+    if (!nb) { drop_client(v, i); return -1; }
+    c->snd = nb; c->snd_cap = nc;
   }
+  uint32_t sz = be32((uint32_t)len);
+  memcpy(c->snd + c->snd_len, &sz, 4);
+  memcpy(c->snd + c->snd_len + 4, data, (size_t)len);
+  c->snd_len += need;
   return 0;
+}
+
+// Drain each active client's buffer to its socket. Runs off the encode thread, so a
+// slow viewer never stalls ptycho (and thus never freezes the job log). No poll():
+// re-reads current fd under the lock each pass, avoiding fd-reuse races on drop.
+static void* sender_fn(void* arg) {
+  struct video* v = (struct video*)arg;
+  while (v->streaming) {
+    pthread_mutex_lock(&v->lock);
+    int any = 0;
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+      struct vclient* c = &v->clients[i];
+      if (!c->active || c->snd_len <= c->snd_off) continue;
+      any = 1;
+      while (c->snd_off < c->snd_len) {
+        ssize_t w = write(c->fd, c->snd + c->snd_off, c->snd_len - c->snd_off);
+        if (w > 0) { c->snd_off += (size_t)w; }
+        else if (w < 0 && errno == EINTR) { continue; }
+        else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { break; }
+        else { drop_client(v, i); break; }
+      }
+      if (c->snd && c->snd_off == c->snd_len) { c->snd_off = 0; c->snd_len = 0; }
+    }
+    pthread_mutex_unlock(&v->lock);
+    usleep(any ? 1000 : 20000);
+  }
+  return NULL;
 }
 
 static void* accept_fn(void* arg) {
@@ -238,25 +284,24 @@ static void* accept_fn(void* arg) {
     int fd = accept(v->server_fd,NULL,NULL);
     if (fd<0) continue;
 
-    // If init not ready, close immediately so client gets EOF and retries
-    if (!v->init_ready) {
-      close(fd);
-      continue;
-    }
-
     int fl=fcntl(fd,F_GETFL,0);fcntl(fd,F_SETFL,fl|O_NONBLOCK);
     int bs=4*1024*1024;setsockopt(fd,SOL_SOCKET,SO_SNDBUF,&bs,sizeof(bs));
 
-    // Send init segment to new client
-    if (v->init_seg) {
-      uint32_t sz=be32((uint32_t)v->init_seg_len);
-      write_full(fd,&sz,4);
-      write_full(fd,v->init_seg,(size_t)v->init_seg_len);
-    }
-
     pthread_mutex_lock(&v->lock);
+    int slot=-1;
     for(int i=0;i<MAX_CLIENTS;i++){
-      if(!v->clients[i].active){v->clients[i].fd=fd;v->clients[i].active=1;break;}
+      if(!v->clients[i].active && !v->clients[i].pending){slot=i;break;}
+    }
+    if(slot<0){pthread_mutex_unlock(&v->lock);close(fd);continue;}
+    v->clients[slot].fd=fd;
+    if(!v->init_ready){
+      // No frame encoded yet: wait as pending, promoted when init becomes ready
+      v->clients[slot].pending=1;
+    } else {
+      // Init already ready: queue init segment and go active (sender thread drains it)
+      int ok = 1;
+      if(v->init_seg && enqueue(v, slot, v->init_seg, v->init_seg_len)<0) ok = 0;
+      if(ok) v->clients[slot].active=1;
     }
     pthread_mutex_unlock(&v->lock);
   }
@@ -267,11 +312,7 @@ static void broadcast(struct video* v, const uint8_t* data, int len) {
   pthread_mutex_lock(&v->lock);
   for(int i=0;i<MAX_CLIENTS;i++){
     if(!v->clients[i].active)continue;
-    int fd=v->clients[i].fd;
-    uint32_t sz=be32((uint32_t)len);
-    if(write_full(fd,&sz,4)<0||write_full(fd,data,(size_t)len)<0){
-      v->clients[i].active=0;close(fd);
-    }
+    enqueue(v, i, data, len);   // queue for sender thread; never blocks the encode loop
   }
   pthread_mutex_unlock(&v->lock);
 }
@@ -337,7 +378,8 @@ void* createVideo(const char* filepath, int row, int col, int fps, const char* s
         pthread_mutex_init(&v->lock, NULL);
         v->streaming = 1;
         pthread_create(&v->accept_thread, NULL, accept_fn, v);
-        fprintf(stderr, "[stream] fMP4 socket: %s\n", v->sock_path);
+        pthread_create(&v->sender_thread, NULL, sender_fn, v);
+        if (g_streamReadyHook) g_streamReadyHook(v->sock_path); // signal server_run: socket is live
       }
     }
   }
@@ -409,7 +451,16 @@ static void stream_nal(struct video* v, const uint8_t* nal, int nal_size,
       memcpy(v->init_seg, v->smb.data, (size_t)v->moov_end);
       v->init_seg_len = (int)v->moov_end;
       v->init_ready = 1;
-      fprintf(stderr, "[stream] init segment ready (%d bytes)\n", v->init_seg_len);
+      // Promote clients waiting for the first frame so they get init + fragment #1
+      pthread_mutex_lock(&v->lock);
+      for(int i=0;i<MAX_CLIENTS;i++){
+        if(v->clients[i].pending){
+          int rc=enqueue(v, i, v->init_seg, v->init_seg_len);
+          v->clients[i].pending=0;
+          if(rc==0){ v->clients[i].active=1; }
+        }
+      }
+      pthread_mutex_unlock(&v->lock);
     }
 
     int64_t fe = find_fragment_end(v->smb.data, v->frag_start, (int64_t)v->smb.size);
@@ -493,6 +544,7 @@ void saveVideo(void* ptr) {
   if (v->streaming) {
     v->streaming = 0;
     pthread_join(v->accept_thread, NULL);
+    pthread_join(v->sender_thread, NULL);
     if (v->smuxer) {
       av_write_trailer(v->smuxer);
       avio_context_free(&v->smuxer->pb);
@@ -502,13 +554,15 @@ void saveVideo(void* ptr) {
     if (v->spkt) av_packet_free(&v->spkt);
     close(v->server_fd);
     pthread_mutex_lock(&v->lock);
-    for (int i = 0; i < MAX_CLIENTS; i++)
-      if (v->clients[i].active) close(v->clients[i].fd);
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+      if (v->clients[i].active || v->clients[i].pending) close(v->clients[i].fd);
+      free(v->clients[i].snd);
+      v->clients[i].snd = NULL;
+    }
     pthread_mutex_unlock(&v->lock);
     pthread_mutex_destroy(&v->lock);
     unlink(v->sock_path);
     free(v->init_seg);
-    fprintf(stderr, "[stream] destroyed\n");
   }
 
   if (v->pkt) av_packet_free(&v->pkt);

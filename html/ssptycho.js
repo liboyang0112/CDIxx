@@ -364,21 +364,7 @@ document.getElementById("runSSPtychoBtn")?.addEventListener('click', async () =>
     connectFMP4Stream('ssptychoStream', 'ssptychoStreamVideo', sockPath);
 });
 
-// ==================== GPU Selection ====================
-document.getElementById("selGPU_btn")?.addEventListener('click', async () => {
-    const cmd = `echo export CUDA_VISIBLE_DEVICES=${document.getElementById('iGPU').value} > selectGPU.sh`;
-    try {
-        const response = await fetch(url_cmd, {
-            method: 'POST',
-            body: cmd
-        });
-        const data = await response.text();
-        console.log(data);
-        showNotification('GPU selection saved', 'success');
-    } catch (error) {
-        showNotification('Error setting GPU: ' + error, 'error');
-    }
-});
+
 
 // ==================== Save Configuration ====================
 saveTextToWorkingDir("savenote", "ExperimentLog.txt", "note");

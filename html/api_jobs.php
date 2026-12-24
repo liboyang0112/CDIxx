@@ -20,6 +20,7 @@ $DEFAULT_CFG = [
     'cdi'           => 'cdi.cfg',
     'multi_ptycho'  => 'multi_ptycho.cfg',
     'stripedptycho' => 'stripedptycho.cfg',
+    'mono'          => 'pulse.cfg',
 ];
 
 // Preprocess jobs: html/ scripts run as tracked child processes on the server.
@@ -136,7 +137,9 @@ if ($method === 'POST') {
 
 // ---------- status by id ----------
 if (($id = $_GET['id'] ?? '') !== '') {
-    [$status, $body] = srv_req('/jobs/' . intval($id));
+    $jid = intval($id);
+    // wait=1 -> long-poll: recon server holds until the job's state changes (notify-driven)
+    [$status, $body] = srv_req('/jobs/' . $jid . (!empty($_GET['wait']) ? '/wait' : ''));
     if ($status === 0) fail(502, "recon server (" . CDIXX_SOCK . ") not running");
     http_response_code($status);
     $j = json_decode($body, true);
@@ -173,15 +176,25 @@ if (!$latest) {
     exit;
 }
 
+// wait=1 -> long-poll: recon server holds this request until the job's state changes (notify-driven)
+$job = $latest;
+if (!empty($_GET['wait'])) {
+    [$wst, $wbody] = srv_req('/jobs/' . intval($latest['id']) . '/wait');
+    if ($wst === 200) {
+        $decoded = json_decode($wbody, true);
+        if (is_array($decoded)) $job = $decoded;
+    }
+}
+
 $logContent = '';
-if (!empty($latest['log']) && is_file($latest['log'])) {
-    $logContent = (string)@file_get_contents($latest['log']);
+if (!empty($job['log']) && is_file($job['log'])) {
+    $logContent = (string)@file_get_contents($job['log']);
 }
 echo json_encode([
-    'running'    => in_array($latest['status'] ?? '', ['queued', 'running'], true),
-    'id'         => $latest['id'],
-    'status'     => $latest['status'],
-    'exitCode'   => $latest['exitCode'],
-    'durationS'  => $latest['durationS'],
+    'running'    => in_array($job['status'] ?? '', ['queued', 'running'], true),
+    'id'         => $job['id'],
+    'status'     => $job['status'],
+    'exitCode'   => $job['exitCode'],
+    'durationS'  => $job['durationS'],
     'log'        => $logContent,
 ]);

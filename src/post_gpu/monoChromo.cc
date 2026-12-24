@@ -266,7 +266,7 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
     gs = 0;
   }
 }
-void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_output, int noiseLevel, bool restart, int nIter, bool updateX, bool updateA)
+void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_output, int noiseLevel, bool restart, int nIter, bool updateX, bool updateA, bool online)
 {
   bool writeResidual = 1;
   int d = row/2-20;
@@ -329,7 +329,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
   myDMallocClean(double, matrix, nlambda*nlambda);
   myDMalloc(double, right, nlambda);
 
-  int vidhandle_probe = plt.initVideo("recon_mono.mp4",24);
+  int vidhandle_probe = plt.initVideo("recon_mono.mp4",24,1,online);
   plt.toVideo = -1;
   Real tk = 0.5+sqrt(1.25);
   Real tkp1;

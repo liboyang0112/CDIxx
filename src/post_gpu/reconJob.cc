@@ -6,5 +6,6 @@ std::unique_ptr<ReconJob> makeReconJob(const std::string& algo, const char* conf
   if(algo == "ssptycho") return buildSsptycho(configfile);
   if(algo == "multi_ptycho") return buildMultiPtycho(configfile);
   if(algo == "stripedptycho") return buildStripedPtycho(configfile);
+  if(algo == "mono") return buildMono(configfile);
   return nullptr;
 }

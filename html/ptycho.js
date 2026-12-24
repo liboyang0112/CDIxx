@@ -85,16 +85,7 @@ document.getElementById("setpath")?.addEventListener('click', async () => {
         });
 });
 
-// ==================== GPU Selection ====================
-document.getElementById("selGPU_btn")?.addEventListener('click', async () => {
-    const cmd = "echo export CUDA_VISIBLE_DEVICES=" + document.getElementById('iGPU').value + " > selectGPU.sh";
-    try {
-        await fetch(url_cmd, { method: 'POST', body: cmd });
-        showNotification('GPU selection saved', 'success');
-    } catch (error) {
-        showNotification('Error setting GPU: ' + error, 'error');
-    }
-});
+
 
 // ==================== Dataset Creation ====================
 document.getElementById("createDatasetBtn")?.addEventListener('click', async () => {
