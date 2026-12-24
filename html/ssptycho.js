@@ -83,7 +83,7 @@ document.getElementById("setpath")?.addEventListener('click', async () => {
     showNotification('Working folder confirmed: ' + workpath, 'success');
 
     // Load autocomplete data for dataset folders
-    await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's/\\///g'")
+    await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's:/$::'")
         .then(data => {
             autoFillDictionary["dataset"] = data;
             console.log('Datasets loaded:', data);
@@ -107,7 +107,7 @@ document.getElementById("createDatasetBtn")?.addEventListener('click', async () 
 
         showNotification(`Dataset folder created: ${datasetName}`, 'success');
 
-        await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's/\\///g'")
+        await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's:/$::'")
             .then(data => {
                 autoFillDictionary["dataset"] = data;
             });
@@ -187,7 +187,7 @@ document.getElementById("prepare")?.addEventListener('click', async () => {
         setLoading('prepare');
 
         const path = repo + workpath + "/";
-        const dsPath = path + datasetName + "/";
+        const dsPath = path + datasetName;
 
         // Process pattern + gratings with shared alignment — tracked job on the server
         const st = await runPreprocessJob('process_ssptycho',
@@ -413,7 +413,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'ssptycho.cfg': 'ssptychoConfig',
             'ExperimentLog.txt': 'note'
         });
-        listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's/\\///g'")
+        listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's:/$::'")
             .then(data => {
                 autoFillDictionary["dataset"] = data;
             });

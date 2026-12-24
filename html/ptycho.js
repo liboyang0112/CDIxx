@@ -79,7 +79,7 @@ document.getElementById("setpath")?.addEventListener('click', async () => {
 
     showNotification('Working folder confirmed: ' + workpath, 'success');
 
-    await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's/\\\\///g'")
+    await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's:/$::'")
         .then(data => {
             autoFillDictionary["ptycho_dataset"] = data;
         });
@@ -103,7 +103,7 @@ document.getElementById("createDatasetBtn")?.addEventListener('click', async () 
         document.getElementById('datasetName').value = datasetName;
         showNotification(`Dataset folder created: ${datasetName}`, 'success');
 
-        await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's/\\\\///g'")
+        await listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's:/$::'")
             .then(data => {
                 autoFillDictionary["ptycho_dataset"] = data;
             });
@@ -353,7 +353,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'ptycho.cfg': 'ptychoConfig',
             'ExperimentLog.txt': 'note'
         });
-        listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's/\\\\///g'")
+        listFiles("cd " + repo + workpath + " ; ls -d */ 2>/dev/null | sed 's:/$::'")
             .then(data => {
                 autoFillDictionary["ptycho_dataset"] = data;
             });
