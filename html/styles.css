@@ -157,6 +157,29 @@ body {
     transition: transform 0.4s ease, box-shadow 0.3s ease, border 0.3s ease;
 }
 
+/* ==================== Reconstruction image captions ==================== */
+.recon-images-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 15px;
+    margin: 15px 0 60px;
+    justify-content: center;
+}
+
+.recon-figure {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+}
+
+.recon-label {
+    font-size: 13px;
+    color: #555;
+    text-align: center;
+    font-weight: 600;
+}
+
 /* ==================== File Upload & Config ==================== */
 .file-upload-container {
     display: flex;

@@ -381,6 +381,25 @@ function resetImageTransforms() {
     });
 }
 
+// ==================== Reconstruction image captions ====================
+function renderReconCaptions() {
+    document.querySelectorAll('.image-container img, .recon-images-container img').forEach(img => {
+        const existingLabel = img.nextElementSibling && img.nextElementSibling.classList.contains('recon-label') ? img.nextElementSibling : null;
+        if (existingLabel) { img.parentElement.classList.add('recon-figure'); return; }
+        const name = imageNames[img.id];
+        if (!name || img.closest('.recon-figure')) return;
+        const figure = document.createElement('div');
+        figure.className = 'recon-figure';
+        img.parentNode.insertBefore(figure, img);
+        figure.appendChild(img);
+        const label = document.createElement('div');
+        label.className = 'recon-label';
+        label.textContent = name;
+        figure.appendChild(label);
+    });
+}
+document.addEventListener('DOMContentLoaded', renderReconCaptions);
+
 // ==================== Image Inspection Mode ====================
 let inspectMode = false;
 let inspectImageElement = null;
