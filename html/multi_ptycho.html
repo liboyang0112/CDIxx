@@ -294,6 +294,9 @@
 
             <!-- Reconstruction Results -->
             <div class="subsection-title">Reconstruction Results</div>
+            <div style="margin: 8px 0;">
+              <button id="showAllLambdaBtn" class="layui-btn layui-btn-primary layui-btn-sm">Show All Wavelengths</button>
+            </div>
             <div class="recon-images-container">
               <img id="ptycho_afterIterwave0" width="220" alt="Object Wave (λ0)">
               <img id="ptycho_afterIterwave1" width="220" alt="Object Wave (λ1)">
@@ -716,6 +719,67 @@
         });
         displayDiagnosticImages(outputName);
         showNotification('Images loaded from output directory', 'success');
+      }
+
+      // ==================== Show All Wavelengths ====================
+      document.getElementById('showAllLambdaBtn')?.addEventListener('click', async () => {
+        const outputName = document.getElementById('multiPtychoOutputName').value?.trim();
+        if (!outputName) { showNotification('Please enter output directory name', 'error'); return; }
+        const cmd = `ls ${repo}${workpath}/${outputName}/recon_pupil_*.jpg 2>/dev/null | sort -V`;
+        try {
+          const resp = await fetch(url_cmd, { method: 'POST', body: cmd });
+          const files = (await resp.text()).trim().split('\n').filter(f => f.trim());
+          if (files.length === 0) { showNotification('No reconstruction results found in output directory', 'error'); return; }
+          const idxs = files.map(f => parseInt(f.split('/').pop().replace('recon_pupil_', '').replace('.jpg', ''))).filter(i => !isNaN(i) && i >= 0);
+          const nlambda = Math.max(...idxs) + 1;
+          buildLambdaGrid(nlambda, repo + workpath + "/" + outputName + "/");
+          showNotification(`Displayed all ${nlambda} wavelengths`, 'success');
+        } catch (err) { showNotification('Error loading wavelengths: ' + err.message, 'error'); }
+      });
+
+      function buildLambdaGrid(nlambda, path) {
+        const container = document.querySelector('.recon-images-container');
+        if (!container) return;
+        container.innerHTML = '';
+        const timestamp = getTimestamp();
+        const groups = [
+          { prefix: 'ptycho_afterIterwave',    label: il => `Reconstructed Object (λ${il})` },
+          { prefix: 'recon_pupil_',            label: il => `Recon Pupil (λ${il})` },
+          { prefix: 'ptycho_probe_afterIter_', label: il => `Reconstructed Probe (λ${il})` }
+        ];
+        const ids = [];
+        groups.forEach(g => {
+          for (let il = 0; il < nlambda; il++) {
+            const id = g.prefix + il;
+            ids.push(id);
+            const figure = document.createElement('div');
+            figure.className = 'recon-figure';
+            const img = document.createElement('img');
+            img.id = id;
+            img.width = 220;
+            img.alt = g.label(il);
+            img.src = path + id + '.jpg?t=' + timestamp;
+            figure.appendChild(img);
+            const cap = document.createElement('div');
+            cap.className = 'recon-label';
+            cap.textContent = g.label(il);
+            figure.appendChild(cap);
+            container.appendChild(figure);
+            selectListenerWithInspect(id);
+          }
+        });
+        multiPtychoImages.length = 0;
+        ids.forEach(id => multiPtychoImages.push(id));
+        if (ids.length) {
+          document.querySelectorAll('.recon-images-container img').forEach(i => i.classList.remove('selected'));
+          const first = document.getElementById(ids[0]);
+          if (first) {
+            first.classList.add('selected');
+            operateImage = ids[0];
+            const an = document.getElementById('active-image-name');
+            if (an) an.textContent = imageNames[ids[0]] || groups[0].label(0);
+          }
+        }
       }
 
       document.getElementById("reload")?.addEventListener('click', async () => {
