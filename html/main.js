@@ -348,7 +348,7 @@ function selectListenerWithInspect(imageid) {
             clickTimer = null;
             
             // Single click: select image
-            document.querySelectorAll('.image-container img').forEach(img => {
+            document.querySelectorAll('.image-container img, .recon-images-container img').forEach(img => {
                 img.classList.remove('selected');
             });
             this.classList.add('selected');
@@ -376,7 +376,7 @@ function selectListenerWithInspect(imageid) {
 }
 
 function resetImageTransforms() {
-    document.querySelectorAll('.image-container img').forEach(img => {
+    document.querySelectorAll('.image-container img, .recon-images-container img').forEach(img => {
         img.style.transform = "";
     });
 }
