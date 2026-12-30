@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
-import '../styles.css';
 import { repo, getWorkpath, setWorkpath } from '../lib/paths';
 import {
   listFiles, setPathDir, readFile, writeFile, uploadFiles, runCommand,
   submitRecon, cancelJob, runPreprocessJob, pollRecon, streamLog,
 } from '../lib/api';
-import { Toaster, notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
+import { notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
 
@@ -31,7 +29,7 @@ function PdfEmbed({ src, height = 300 }: { src: string; height?: number }): Reac
   return <iframe className="pdf-embed" src={src} title="PDF viewer" style={{ height }} />;
 }
 
-function IndexPage(): ReactNode {
+export default function IndexPanel(): ReactNode {
   // ---- working folder ----
   const [workpath, setWorkpathState] = useState<string>(getWorkpath() ?? '');
   const [pathInput, setPathInput] = useState<string>(getWorkpath() ?? '');
@@ -243,13 +241,7 @@ function IndexPage(): ReactNode {
   const transformStyle = selectedImg ? { transform: `rotate(${degree}deg) scaleX(${flip})` } : undefined;
 
   return (
-    <div className="app">
-      <Toaster />
-      <header className="app-header">
-        <h1>ATTO CDI</h1>
-        <span className="sub">Reactor-based coherent diffraction imaging portal</span>
-      </header>
-
+    <>
       {/* ---- Working folder ---- */}
       <Section title="Working Folder" defaultOpen>
         <div className="path-bar">
@@ -408,8 +400,6 @@ function IndexPage(): ReactNode {
       </div>
 
       {inspectSrc && <InspectOverlay src={inspectSrc} onClose={() => setInspectSrc(null)} />}
-    </div>
+    </>
   );
 }
-
-createRoot(document.getElementById('root')!).render(<IndexPage />);
