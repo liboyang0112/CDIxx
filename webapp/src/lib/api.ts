@@ -53,6 +53,18 @@ export async function uploadFiles(dir: string, files: File[]): Promise<void> {
   await text('savefile.php', { method: 'POST', body: fd });
 }
 
+// Like uploadFiles but lets each file be stored under a chosen name
+// (e.g. ptycho dataset: scan.txt / bkg.png regardless of the uploaded filename).
+export async function uploadFilesNamed(
+  dir: string,
+  entries: Array<{ file: File; name?: string }>,
+): Promise<void> {
+  const fd = new FormData();
+  fd.append('path', dir);
+  for (const e of entries) fd.append('files[]', e.file, e.name ?? e.file.name);
+  await text('savefile.php', { method: 'POST', body: fd });
+}
+
 // ---- job server (api_jobs.php) ----
 export interface Job {
   id?: number;

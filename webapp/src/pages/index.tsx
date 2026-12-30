@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { repo, getWorkpath, setWorkpath } from '../lib/paths';
+import { makePage } from '../lib/paths';
 import {
   listFiles, setPathDir, readFile, writeFile, uploadFiles, runCommand,
   submitRecon, cancelJob, runPreprocessJob, pollRecon, streamLog,
@@ -7,6 +7,8 @@ import {
 import { notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
+
+const { repo, getWorkpath, setWorkpath } = makePage('index');
 
 // Monochromatization result images (mirrors loadImage(): logimg / solved / residual_img).
 const MONO_IMAGES: Array<[string, string]> = [

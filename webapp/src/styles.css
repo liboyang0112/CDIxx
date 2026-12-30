@@ -164,3 +164,8 @@ video, .stream-img { width: 100%; max-height: 420px; background: #0d1117; border
 .tab:hover { filter: brightness(1.15); }
 .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .placeholder { padding: 48px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+
+/* ---- Probe propagation video (ptycho panel) ---- */
+.probe-wrap { margin: 10px 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; max-width: 520px; background: var(--card); }
+.probe-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; background: var(--card-2); font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.probe-wrap video { width: 100%; display: block; background: #0d1117; }

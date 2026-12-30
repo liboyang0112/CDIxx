@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { Toaster } from './components/ui';
 import IndexPanel from './pages/index';
+import PtychoPanel from './pages/ptycho';
 
 const TABS = [
-  { id: 'index', label: 'Index' },
-  { id: 'ptycho', label: 'Ptycho' },
-  { id: 'ssptycho', label: 'SS-Ptycho' },
-  { id: 'multi', label: 'Multi-ptycho' },
+  { id: 'index', label: 'Monochromatization & CDI' },
+  { id: 'ptycho', label: 'Ptychography' },
+  { id: 'ssptycho', label: 'Single-Shot Ptychography' },
+  { id: 'multi', label: 'Multi-Wavelength Ptychography' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -37,9 +38,9 @@ export default function App(): ReactNode {
         ))}
       </nav>
       {tab === 'index' && <IndexPanel />}
-      {tab === 'ptycho' && <Placeholder name="Ptycho" />}
-      {tab === 'ssptycho' && <Placeholder name="SS-Ptycho" />}
-      {tab === 'multi' && <Placeholder name="Multi-ptycho" />}
+      {tab === 'ptycho' && <PtychoPanel />}
+      {tab === 'ssptycho' && <Placeholder name="Single-Shot Ptychography" />}
+      {tab === 'multi' && <Placeholder name="Multi-Wavelength Ptychography" />}
     </div>
   );
 }
