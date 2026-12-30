@@ -80,14 +80,39 @@ export function Autocomplete({ value, options, onChange, placeholder }: {
   );
 }
 
-// ---- Config textarea + save buttons ----
+// ---- Config editor with syntax-highlight overlay ----
+function escHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+// Tokenize a .cfg (ini/C-like): // comments, "strings", True/False, numbers, identifiers.
+function highlightCfg(src: string): string {
+  const re = /(\/\/[^\n]*)|("(?:[^"\\]|\\.)*")|\b(True|False)\b|(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_]*)/g;
+  let out = '', last = 0, m: RegExpExecArray | null;
+  while ((m = re.exec(src))) {
+    out += escHtml(src.slice(last, m.index));
+    const cls = m[1] ? 'tok-c' : m[2] ? 'tok-s' : m[3] ? 'tok-b' : m[4] ? 'tok-n' : 'tok-k';
+    out += `<span class="${cls}">${escHtml(m[0])}</span>`;
+    last = re.lastIndex;
+  }
+  return out + escHtml(src.slice(last));
+}
+
 export function ConfigEditor({ value, onChange, rows = 10, onSave, onSaveDefault, busy }: {
   value: string; onChange: (v: string) => void; rows?: number;
   onSave?: () => void; onSaveDefault?: () => void; busy?: boolean;
 }): ReactNode {
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const preRef = useRef<HTMLPreElement>(null);
+  const syncScroll = () => {
+    const ta = taRef.current, pre = preRef.current;
+    if (ta && pre) { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; }
+  };
   return (
     <div className="config-editor">
-      <textarea rows={rows} value={value} spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+      <div className="cfg-box">
+        <pre ref={preRef} className="cfg-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightCfg(value) }} />
+        <textarea ref={taRef} rows={rows} value={value} spellCheck={false} onChange={(e) => onChange(e.target.value)} onScroll={syncScroll} />
+      </div>
       {(onSave || onSaveDefault) && (
         <div className="btn-row">
           {onSave && <button type="button" className="btn" disabled={busy} onClick={onSave}>Save</button>}

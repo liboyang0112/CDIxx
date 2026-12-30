@@ -67,7 +67,22 @@ input[type="text"], input[type="number"], textarea, select {
 }
 input:focus, textarea:focus { outline: none; border-color: var(--accent); }
 textarea { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; resize: vertical; }
-.config-editor textarea { font-size: 15px; }
+/* Config editor: syntax-highlight overlay (colored pre behind transparent textarea) */
+.cfg-box { position: relative; background: var(--card-2); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.cfg-box:focus-within { border-color: var(--accent); }
+.cfg-highlight, .config-editor textarea {
+  margin: 0; padding: 7px 10px; box-sizing: border-box; width: 100%;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 15px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; tab-size: 4;
+  border: none; background: transparent;
+}
+.cfg-highlight { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--text); }
+.config-editor textarea { position: relative; display: block; color: transparent; caret-color: var(--text); resize: vertical; }
+.tok-c { color: #8b949e; font-style: italic; }
+.tok-s { color: #7ee787; }
+.tok-n { color: #ffa657; }
+.tok-b { color: #d2a8ff; }
+.tok-k { color: #79c0ff; }
 
 .field { display: block; margin-bottom: 10px; }
 .field-label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
