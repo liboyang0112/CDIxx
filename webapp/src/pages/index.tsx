@@ -35,6 +35,7 @@ export default function IndexPanel(): ReactNode {
   // ---- working folder ----
   const [workpath, setWorkpathState] = useState<string>(getWorkpath() ?? '');
   const [folders, setFolders] = useState<string[]>([]);
+  const [folderQuery, setFolderQuery] = useState('');
 
   // ---- configs / notes ----
   const [note, setNote] = useState('');
@@ -257,14 +258,19 @@ export default function IndexPanel(): ReactNode {
   // ---- image transform helpers ----
   const transformStyle = selectedImg ? { transform: `rotate(${degree}deg) scaleX(${flip})` } : undefined;
 
+  // ---- folder search filter ----
+  const fq = folderQuery.trim().toLowerCase();
+  const visibleFolders = fq ? folders.filter((f) => f.toLowerCase().includes(fq)) : folders;
+
   return (
     <>
       {/* ---- Working folder ---- */}
       <Section title="Working Folder" defaultOpen>
+        <input type="search" className="folder-search" placeholder="Search folders..." value={folderQuery} onChange={(e) => setFolderQuery(e.target.value)} />
         <div className="folder-list">
           <button type="button" className="folder-item folder-add" onClick={createFolder} title="Create new folder">+</button>
-          {folders.length === 0 && <span className="muted">No folders yet</span>}
-          {folders.map((f) => (
+          {visibleFolders.length === 0 && <span className="muted">{folderQuery.trim() ? 'No folders match' : 'No folders yet'}</span>}
+          {visibleFolders.map((f) => (
             <button key={f} type="button"
               className={`folder-item ${workpath === f ? 'selected' : ''}`}
               onClick={() => selectFolder(f)}>
