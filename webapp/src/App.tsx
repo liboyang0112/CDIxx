@@ -22,7 +22,7 @@ export default function App(): ReactNode {
     <div className="app">
       <Toaster />
       <header className="app-header">
-        <h1>ATTO CDI</h1>
+        <h1>Diffractive Imaging Interface</h1>
         <span className="sub">Reactor-based coherent diffraction imaging portal</span>
       </header>
       <nav className="tab-bar">
