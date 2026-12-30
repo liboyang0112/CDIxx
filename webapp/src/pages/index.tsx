@@ -1,12 +1,370 @@
-import { StrictMode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '../styles.css';
+import { repo, getWorkpath, setWorkpath } from '../lib/paths';
+import {
+  listFiles, setPathDir, readFile, writeFile, uploadFiles, runCommand,
+  submitRecon, cancelJob, runPreprocessJob, pollRecon, streamLog,
+} from '../lib/api';
+import { Toaster, notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
+import { InspectOverlay } from '../components/InspectOverlay';
+import { LiveStream } from '../components/LiveStream';
 
-function App() {
-  return <h1>CDIxx React refactor - scaffold OK</h1>;
+// Result images shown in the CDI section (mirrors loadImage() in index.js).
+const CDI_IMAGES: Array<[string, string]> = [
+  ['recon_intensity_cropped.png', 'CDI Reconstruction'],
+  ['recon_phase_cropped.png', 'Reconstruction Phase'],
+  ['init_logpattern.jpg', 'CDI Input'],
+  ['mergedlog0.jpg', 'Monochromatization Input'],
+  ['solvedlog0.jpg', 'Solved Pattern'],
+  ['residual_pulseGen.jpg', 'Residual Image'],
+];
+
+interface Dataset { bkg: string; img: string; out: string; shiftx: string; shifty: string }
+const emptyDataset = (): Dataset => ({ bkg: '', img: '', out: '', shiftx: '', shifty: '' });
+
+function IndexPage(): ReactNode {
+  // ---- working folder ----
+  const [workpath, setWorkpathState] = useState<string>(getWorkpath() ?? '');
+  const [pathInput, setPathInput] = useState<string>(getWorkpath() ?? '');
+  const [pathOptions, setPathOptions] = useState<string[]>([]);
+
+  // ---- configs / notes ----
+  const [note, setNote] = useState('');
+  const [monoconfig, setMonoconfig] = useState('');
+  const [cdiconfig, setCdiConfig] = useState('');
+
+  // ---- dataset config ----
+  const [idata, setIdata] = useState<'1' | '2'>('1');
+  const [ds1, setDs1] = useState<Dataset>(emptyDataset());
+  const [ds2, setDs2] = useState<Dataset>(emptyDataset());
+  const [nmerge, setNmerge] = useState('4');
+  const [symmetric, setSymmetric] = useState(false);
+
+  // ---- autocomplete dictionaries ----
+  const [bkgOptions, setBkgOptions] = useState<string[]>([]);
+  const [patternOptions, setPatternOptions] = useState<string[]>([]);
+  const [spectOptions, setSpectOptions] = useState<string[]>([]);
+  const [runspectfile, setRunspectfile] = useState('');
+
+  // ---- job state ----
+  const [monoRunning, setMonoRunning] = useState(false);
+  const [cdiRunning, setCdiRunning] = useState(false);
+  const [prepareLog, setPrepareLog] = useState('');
+  const [monoLog, setMonoLog] = useState('');
+  const [cdiLog, setCdiLog] = useState('');
+  const monoCtrl = useRef<AbortController | null>(null);
+  const cdiCtrl = useRef<AbortController | null>(null);
+
+  // ---- images / inspect / transform ----
+  const [reloadTick, setReloadTick] = useState(Date.now());
+  const [selectedImg, setSelectedImg] = useState<string | null>(null);
+  const [inspectSrc, setInspectSrc] = useState<string | null>(null);
+  const [degree, setDegree] = useState(0);
+  const [flip, setFlip] = useState(1);
+
+  const activeDs = idata === '1' ? ds1 : ds2;
+  const setActiveDs = (patch: Partial<Dataset>) =>
+    idata === '1' ? setDs1((d) => ({ ...d, ...patch })) : setDs2((d) => ({ ...d, ...patch }));
+
+  const imgSrc = useCallback(
+    (file: string) => `${repo}${workpath}/${file}?t=${reloadTick}`,
+    [workpath, reloadTick],
+  );
+  const procSrc = useCallback(
+    (file: string) => `${repo}${workpath}/${activeDs.out}/${file}?t=${reloadTick}`,
+    [workpath, activeDs.out, reloadTick],
+  );
+
+  // ---- initial data loads ----
+  const loadPathOptions = useCallback(() => {
+    listFiles(`cd ${repo} ; find * -maxdepth 0 -type d 2>/dev/null`).then(setPathOptions).catch(() => {});
+  }, []);
+
+  const refreshFileOptions = useCallback(() => {
+    if (!workpath) return;
+    listFiles(`cd ${repo}${workpath} ; ls *.tif 2>/dev/null`)
+      .then((d) => { setBkgOptions(d); setPatternOptions(d); })
+      .catch(() => {});
+    listFiles(`cd ${repo}spectrum ; ls 2>/dev/null`).then(setSpectOptions).catch(() => {});
+  }, [workpath]);
+
+  useEffect(() => { loadPathOptions(); refreshFileOptions(); }, [loadPathOptions, refreshFileOptions]);
+
+  // ---- working folder confirm ----
+  const confirmPath = async () => {
+    const v = pathInput.trim();
+    if (!v) { notify('Please enter a valid folder path', 'error'); return; }
+    setWorkpathState(v);
+    setWorkpath(v);
+    try {
+      await setPathDir(repo + v);
+      // load configs into the editors (mirrors setPath configFiles)
+      const [pulse, logtxt, cdi] = await Promise.all([
+        readFile(repo + v + '/pulse.cfg').catch(() => ''),
+        readFile(repo + v + '/ExperimentLog.txt').catch(() => ''),
+        readFile(repo + v + '/cdi.cfg').catch(() => ''),
+      ]);
+      setMonoconfig(pulse); setNote(logtxt); setCdiConfig(cdi);
+      notify('Working folder confirmed', 'success');
+    } catch (e) {
+      notify('Error confirming path: ' + (e as Error).message, 'error');
+    }
+  };
+
+  // ---- save handlers ----
+  const saveToWork = async (filename: string, content: string) => {
+    try { await writeFile(`${repo}${workpath}/${filename}`, content); notify('File saved to working directory', 'success'); }
+    catch (e) { notify('Error saving file: ' + (e as Error).message, 'error'); }
+  };
+  const saveDefault = async (filename: string, content: string) => {
+    try { await writeFile(`default/${filename}`, content); notify('Default saved', 'success'); }
+    catch (e) { notify('Error saving default: ' + (e as Error).message, 'error'); }
+  };
+
+  // ---- uploads ----
+  const uploadImages = async (bkgFiles: FileList | null, imgFiles: FileList | null) => {
+    const files = [...(bkgFiles ?? []), ...(imgFiles ?? [])];
+    if (!files.length) { notify('No images selected', 'error'); return; }
+    try {
+      await uploadFiles(`${repo}${workpath}/`, files);
+      if (bkgFiles?.[0]) setActiveDs({ bkg: bkgFiles[0].name });
+      if (imgFiles?.[0]) setActiveDs({ img: imgFiles[0].name });
+      notify('Images uploaded successfully', 'success');
+      refreshFileOptions();
+    } catch (e) { notify('Error uploading images: ' + (e as Error).message, 'error'); }
+  };
+  const uploadSpectrum = async (files: FileList | null) => {
+    if (!files?.length) { notify('No spectrum files selected', 'error'); return; }
+    try {
+      await uploadFiles(`${repo}spectrum/`, [...files]);
+      setRunspectfile(files[0].name);
+      notify('Spectrum files uploaded successfully', 'success');
+    } catch (e) { notify('Error uploading spectrum: ' + (e as Error).message, 'error'); }
+  };
+  const uploadMisc = async (files: FileList | null) => {
+    if (!files?.length) { notify('No files selected', 'error'); return; }
+    try { await uploadFiles(`${repo}${workpath}/`, [...files]); notify('Files uploaded successfully', 'success'); }
+    catch (e) { notify('Error uploading files: ' + (e as Error).message, 'error'); }
+  };
+
+  // ---- spectrum / prtf ----
+  const setSpectrum = async () => {
+    try {
+      await runCommand(`./setSpectrum.sh ${repo}${workpath}/ ${repo} spectrum/${runspectfile}`);
+      notify('Spectrum set', 'success');
+    } catch (e) { notify('Error setting spectrum: ' + (e as Error).message, 'error'); }
+  };
+  const computePrtf = async () => {
+    try {
+      await runCommand(`./compute_prtf.sh ${repo}${workpath}/`);
+      setReloadTick(Date.now());
+      notify('PRTF computed successfully', 'success');
+    } catch (e) { notify('Error computing PRTF: ' + (e as Error).message, 'error'); }
+  };
+
+  // ---- prepare (process_cdi preprocess job) ----
+  const prepare = async () => {
+    const args = [
+      `${repo}${workpath}/`, activeDs.bkg, activeDs.img, nmerge, activeDs.out,
+      symmetric ? '1' : '0', activeDs.shiftx, activeDs.shifty,
+    ];
+    try {
+      setPrepareLog('Preparing…');
+      const st = await runPreprocessJob('process_cdi', args);
+      setPrepareLog(st.logContent ?? '');
+      setReloadTick(Date.now());
+      if (st.status !== 'done') throw new Error(st.status === 'cancelled' ? 'cancelled' : (st.status ?? 'failed'));
+      notify('Data preparation completed', 'success');
+    } catch (e) { notify('Error during data preparation: ' + (e as Error).message, 'error'); }
+  };
+
+  // ---- mono / cdi job control ----
+  const runMono = async () => {
+    if (monoRunning) {
+      monoCtrl.current?.abort();
+      try { await cancelJob(`${repo}${workpath}`, 'mono'); notify('Termination requested', 'success'); } catch { /* ignore */ }
+      setMonoRunning(false);
+      return;
+    }
+    try {
+      await writeFile(`${repo}${workpath}/pulse.cfg`, monoconfig);
+      setMonoRunning(true); setMonoLog('');
+      const ctrl = new AbortController(); monoCtrl.current = ctrl;
+      const data = await submitRecon('mono', `${repo}${workpath}/`);
+      notify(`Job #${data.id ?? '?'} queued on recon server`, 'success');
+      streamLog(`${repo}${workpath}`, 'mono', (chunk) => setMonoLog((l) => l + chunk), ctrl.signal).catch(() => {});
+      pollRecon(`${repo}${workpath}`, 'mono', ctrl.signal)
+        .then(async () => {
+          setMonoRunning(false);
+          try { await runCommand(`./runPulseGnuplot.sh ${repo}${workpath}/`); } catch { /* ignore */ }
+          setReloadTick(Date.now());
+          notify('Monochromatization completed', 'success');
+        })
+        .catch(() => setMonoRunning(false));
+    } catch (e) { setMonoRunning(false); notify('Mono start error: ' + (e as Error).message, 'error'); }
+  };
+
+  const runCdi = async () => {
+    if (cdiRunning) {
+      cdiCtrl.current?.abort();
+      try { await cancelJob(`${repo}${workpath}`, 'cdi'); notify('Termination requested', 'success'); } catch { /* ignore */ }
+      setCdiRunning(false);
+      return;
+    }
+    try {
+      await writeFile(`${repo}${workpath}/cdi.cfg`, cdiconfig);
+      setCdiRunning(true); setCdiLog('');
+      const ctrl = new AbortController(); cdiCtrl.current = ctrl;
+      const data = await submitRecon('cdi', `${repo}${workpath}/`);
+      notify(`Job #${data.id ?? '?'} queued on recon server`, 'success');
+      streamLog(`${repo}${workpath}`, 'cdi', (chunk) => setCdiLog((l) => l + chunk), ctrl.signal).catch(() => {});
+      pollRecon(`${repo}${workpath}`, 'cdi', ctrl.signal)
+        .then(() => { setCdiRunning(false); setReloadTick(Date.now()); notify('CDI reconstruction completed', 'success'); })
+        .catch(() => setCdiRunning(false));
+    } catch (e) { setCdiRunning(false); notify('CDI start error: ' + (e as Error).message, 'error'); }
+  };
+
+  // ---- image transform helpers ----
+  const transformStyle = selectedImg ? { transform: `rotate(${degree}deg) scaleX(${flip})` } : undefined;
+
+  return (
+    <div className="app">
+      <Toaster />
+      <header className="app-header">
+        <h1>ATTO CDI</h1>
+        <span className="sub">Reactor-based coherent diffraction imaging portal</span>
+      </header>
+
+      {/* ---- Working folder ---- */}
+      <Section title="Working Folder" defaultOpen>
+        <div className="path-bar">
+          <Autocomplete value={pathInput} options={pathOptions} onChange={setPathInput} placeholder="experiment folder" />
+          <button type="button" className="btn" onClick={confirmPath}>Confirm</button>
+          <button type="button" className="btn ghost" onClick={() => { setReloadTick(Date.now()); notify('Images reloaded', 'success'); }}>Reload</button>
+        </div>
+        {workpath && <div className="muted path-link">Working Path: {repo}{workpath}</div>}
+      </Section>
+
+      {/* ---- Experiment notes ---- */}
+      <Section title="Experiment Notes">
+        <ConfigEditor value={note} onChange={setNote} rows={6}
+          onSave={() => saveToWork('ExperimentLog.txt', note)}
+          onSaveDefault={() => saveDefault('ExperimentLog.txt', note)} />
+      </Section>
+
+      {/* ---- Process Experimental Data ---- */}
+      <Section title="Process Experimental Data">
+        <div className="grid-2">
+          <Field label="Background image(s)">
+            <input type="file" accept=".tif,.tiff" multiple onChange={(e) => uploadImages(e.target.files, null)} />
+          </Field>
+          <Field label="Pattern image(s)">
+            <input type="file" accept=".tif,.tiff" multiple onChange={(e) => uploadImages(null, e.target.files)} />
+          </Field>
+        </div>
+
+        {(['1', '2'] as const).map((id) => {
+          const ds = id === '1' ? ds1 : ds2;
+          const setDs = (patch: Partial<Dataset>) => id === '1' ? setDs1((d) => ({ ...d, ...patch })) : setDs2((d) => ({ ...d, ...patch }));
+          return (
+            <div key={id} className={`dataset-card ${idata === id ? 'active' : ''}`} onClick={() => setIdata(id)}>
+              <div className="row">
+                <input type="radio" name="idata" checked={idata === id} onChange={() => setIdata(id)} />
+                <strong>Data Set {id}</strong>
+              </div>
+              <div className="grid-2">
+                <Field label="Background"><Autocomplete value={ds.bkg} options={bkgOptions} onChange={(v) => setDs({ bkg: v })} /></Field>
+                <Field label="Pattern"><Autocomplete value={ds.img} options={patternOptions} onChange={(v) => setDs({ img: v })} /></Field>
+                <Field label="Output name"><input type="text" value={ds.out} onChange={(e) => setDs({ out: e.target.value })} /></Field>
+                <div className="grid-2">
+                  <Field label="Shift X"><input type="number" value={ds.shiftx} onChange={(e) => setDs({ shiftx: e.target.value })} /></Field>
+                  <Field label="Shift Y"><input type="number" value={ds.shifty} onChange={(e) => setDs({ shifty: e.target.value })} /></Field>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        <div className="grid-3">
+          <Field label="Merge factor"><input type="number" value={nmerge} onChange={(e) => setNmerge(e.target.value)} /></Field>
+          <Field label="Symmetric"><input type="checkbox" checked={symmetric} onChange={(e) => setSymmetric(e.target.checked)} /></Field>
+          <Field label="Spectrum file">
+            <div className="row">
+              <Autocomplete value={runspectfile} options={spectOptions} onChange={setRunspectfile} />
+              <button type="button" className="btn ghost" onClick={setSpectrum}>Set</button>
+            </div>
+          </Field>
+        </div>
+
+        <div className="btn-row">
+          <button type="button" className="btn" onClick={prepare}>Prepare</button>
+        </div>
+        {prepareLog && <div className="log-console">{prepareLog}</div>}
+
+        <div className="image-grid">
+          {[['bit.png', 'Thresholded Difference'], ['logimagemerged.jpg', 'Merged Log Image'], ['autocorrelation.jpg', 'Autocorrelation']].map(([f, cap]) => (
+            <figure key={f} className="image-figure" onClick={() => setSelectedImg(f)} onDoubleClick={() => setInspectSrc(procSrc(f))}>
+              <img src={procSrc(f)} alt={cap} style={selectedImg === f ? transformStyle : undefined} />
+              <figcaption className="caption">{cap}</figcaption>
+            </figure>
+          ))}
+        </div>
+
+        <Field label="Other files">
+          <input type="file" multiple onChange={(e) => uploadMisc(e.target.files)} />
+        </Field>
+      </Section>
+
+      {/* ---- Monochromatization ---- */}
+      <Section title="Monochromatization">
+        <ConfigEditor value={monoconfig} onChange={setMonoconfig} rows={10}
+          onSave={() => saveToWork('pulse.cfg', monoconfig)}
+          onSaveDefault={() => saveDefault('pulse.cfg', monoconfig)} />
+        <div className="btn-row">
+          <button type="button" className={`btn ${monoRunning ? 'warn' : 'success'}`} onClick={runMono}>
+            {monoRunning ? 'Terminate Monochromatization' : 'Run Monochromatization'}
+          </button>
+        </div>
+        <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={monoRunning} />
+        {monoLog && <div className="log-console">{monoLog}</div>}
+      </Section>
+
+      {/* ---- CDI Reconstruction ---- */}
+      <Section title="CDI Reconstruction">
+        <ConfigEditor value={cdiconfig} onChange={setCdiConfig} rows={10}
+          onSave={() => saveToWork('cdi.cfg', cdiconfig)}
+          onSaveDefault={() => saveDefault('cdi.cfg', cdiconfig)} />
+        <div className="btn-row">
+          <button type="button" className={`btn ${cdiRunning ? 'warn' : 'danger'}`} onClick={runCdi}>
+            {cdiRunning ? 'Terminate CDI' : 'Run CDI Reconstruction'}
+          </button>
+          <button type="button" className="btn ghost" onClick={computePrtf}>Compute PRTF</button>
+        </div>
+        <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={cdiRunning} />
+        {cdiLog && <div className="log-console">{cdiLog}</div>}
+
+        <div className="image-grid">
+          {CDI_IMAGES.map(([f, cap]) => (
+            <figure key={f} className="image-figure" onClick={() => setSelectedImg(f)} onDoubleClick={() => setInspectSrc(imgSrc(f))}>
+              <img src={imgSrc(f)} alt={cap} style={selectedImg === f ? transformStyle : undefined} />
+              <figcaption className="caption">{cap}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </Section>
+
+      {/* ---- Floating image tools ---- */}
+      <div className="floating-controls">
+        <button type="button" className="btn ghost" onClick={() => setDegree((d) => (d + 90) % 360)}>Rotate 90°</button>
+        <button type="button" className="btn ghost" onClick={() => setDegree((d) => (d + 180) % 360)}>Transpose</button>
+        <button type="button" className="btn ghost" onClick={() => setFlip((f) => -f)}>Flip</button>
+        <button type="button" className="btn ghost" onClick={() => { setDegree(0); setFlip(1); }}>Reset</button>
+      </div>
+
+      {inspectSrc && <InspectOverlay src={inspectSrc} onClose={() => setInspectSrc(null)} />}
+    </div>
+  );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+createRoot(document.getElementById('root')!).render(<IndexPage />);
