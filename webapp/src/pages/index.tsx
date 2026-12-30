@@ -34,8 +34,7 @@ function PdfEmbed({ src, height = 300 }: { src: string; height?: number }): Reac
 export default function IndexPanel(): ReactNode {
   // ---- working folder ----
   const [workpath, setWorkpathState] = useState<string>(getWorkpath() ?? '');
-  const [pathInput, setPathInput] = useState<string>(getWorkpath() ?? '');
-  const [pathOptions, setPathOptions] = useState<string[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
 
   // ---- configs / notes ----
   const [note, setNote] = useState('');
@@ -85,8 +84,8 @@ export default function IndexPanel(): ReactNode {
   );
 
   // ---- initial data loads ----
-  const loadPathOptions = useCallback(() => {
-    listFiles(`cd ${repo} ; find * -maxdepth 0 -type d 2>/dev/null`).then(setPathOptions).catch(() => {});
+  const loadFolders = useCallback(() => {
+    listFiles(`cd ${repo} && ls -dt */ 2>/dev/null`).then((d) => setFolders(d.map((x) => (x.endsWith('/') ? x.slice(0, -1) : x)))).catch(() => {});
   }, []);
 
   const refreshFileOptions = useCallback(() => {
@@ -97,27 +96,43 @@ export default function IndexPanel(): ReactNode {
     listFiles(`cd ${repo}spectrum ; ls 2>/dev/null`).then(setSpectOptions).catch(() => {});
   }, [workpath]);
 
-  useEffect(() => { loadPathOptions(); refreshFileOptions(); }, [loadPathOptions, refreshFileOptions]);
+  useEffect(() => { loadFolders(); refreshFileOptions(); }, [loadFolders, refreshFileOptions]);
 
-  // ---- working folder confirm ----
-  const confirmPath = async () => {
-    const v = pathInput.trim();
-    if (!v) { notify('Please enter a valid folder path', 'error'); return; }
-    setWorkpathState(v);
-    setWorkpath(v);
+  // ---- working folder: select / browse / create ----
+  const selectFolder = async (v: string) => {
+    const name = v.trim();
+    if (!name) { notify('Please enter a valid folder path', 'error'); return; }
+    setWorkpathState(name);
+    setWorkpath(name);
     try {
-      await setPathDir(repo + v);
+      await setPathDir(repo + name);
       // load configs into the editors (mirrors setPath configFiles)
       const [pulse, logtxt, cdi] = await Promise.all([
-        readFile(repo + v + '/pulse.cfg').catch(() => ''),
-        readFile(repo + v + '/ExperimentLog.txt').catch(() => ''),
-        readFile(repo + v + '/cdi.cfg').catch(() => ''),
+        readFile(repo + name + '/pulse.cfg').catch(() => ''),
+        readFile(repo + name + '/ExperimentLog.txt').catch(() => ''),
+        readFile(repo + name + '/cdi.cfg').catch(() => ''),
       ]);
       setMonoconfig(pulse); setNote(logtxt); setCdiConfig(cdi);
-      notify('Working folder confirmed', 'success');
+      notify('Working folder selected: ' + name, 'success');
     } catch (e) {
-      notify('Error confirming path: ' + (e as Error).message, 'error');
+      notify('Error selecting folder: ' + (e as Error).message, 'error');
     }
+  };
+  const browseFolder = () => {
+    if (!workpath) { notify('Select a folder first', 'error'); return; }
+    window.open(`${repo}${workpath}/`, '_blank');
+  };
+  const createFolder = async () => {
+    const raw = window.prompt('New folder name:');
+    if (raw === null) return;
+    const name = raw.trim();
+    if (!name) { notify('Folder name cannot be empty', 'error'); return; }
+    try {
+      await runCommand(`mkdir -p ${repo}${name}`);
+      await loadFolders();
+      await selectFolder(name);
+      notify(`Folder created: ${name}`, 'success');
+    } catch (e) { notify('Error creating folder: ' + (e as Error).message, 'error'); }
   };
 
   // ---- save handlers ----
@@ -246,12 +261,22 @@ export default function IndexPanel(): ReactNode {
     <>
       {/* ---- Working folder ---- */}
       <Section title="Working Folder" defaultOpen>
+        <div className="folder-list">
+          <button type="button" className="folder-item folder-add" onClick={createFolder} title="Create new folder">+</button>
+          {folders.length === 0 && <span className="muted">No folders yet</span>}
+          {folders.map((f) => (
+            <button key={f} type="button"
+              className={`folder-item ${workpath === f ? 'selected' : ''}`}
+              onClick={() => selectFolder(f)}>
+              {f}
+            </button>
+          ))}
+        </div>
         <div className="path-bar">
-          <Autocomplete value={pathInput} options={pathOptions} onChange={setPathInput} placeholder="experiment folder" />
-          <button type="button" className="btn" onClick={confirmPath}>Confirm</button>
+          {workpath && <span className="muted path-link">Working Path: {repo}{workpath}</span>}
+          <button type="button" className="btn ghost" onClick={browseFolder} disabled={!workpath}>Browse Folder</button>
           <button type="button" className="btn ghost" onClick={() => { setReloadTick(Date.now()); notify('Images reloaded', 'success'); }}>Reload</button>
         </div>
-        {workpath && <div className="muted path-link">Working Path: {repo}{workpath}</div>}
       </Section>
 
       {/* ---- Experiment notes ---- */}

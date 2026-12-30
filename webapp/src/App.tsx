@@ -23,7 +23,6 @@ export default function App(): ReactNode {
       <Toaster />
       <header className="app-header">
         <h1>Diffractive Imaging Interface</h1>
-        <span className="sub">Reactor-based coherent diffraction imaging portal</span>
       </header>
       <nav className="tab-bar">
         {TABS.map((t) => (
