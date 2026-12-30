@@ -91,36 +91,47 @@ export const cancelJob = (workdir: string, type: string) =>
 export const submitPreprocess = (job: string, args: string[]) =>
   postJSON('api_jobs.php', { job, args });
 
-// Preprocess: submit then long-poll by id until a terminal state.
-export async function runPreprocessJob(job: string, args: string[], timeoutMs = 900_000): Promise<Job> {
-  const j = await submitPreprocess(job, args);
-  const id = Number(j.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    throw new Error(j.error ?? `recon server returned no usable job id: ${JSON.stringify(j)}`);
-  }
-  const t0 = Date.now();
-  while (Date.now() - t0 < timeoutMs) {
-    const st = await json<Job>(`api_jobs.php?id=${id}&wait=1`);
-    if (st.status === 'done' || st.status === 'failed' || st.status === 'cancelled') return st;
-  }
-  throw new Error('preprocess job timed out');
+// Preprocess: submit, then subscribe to events.php (SSE) by id until a terminal state.
+export function runPreprocessJob(job: string, args: string[], timeoutMs = 900_000): Promise<Job> {
+  return submitPreprocess(job, args).then((j) => {
+    const id = Number(j.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new Error(typeof j.error === 'string' ? j.error : `recon server returned no usable job id: ${JSON.stringify(j)}`);
+    }
+    return new Promise<Job>((resolve, reject) => {
+      const es = new EventSource(`events.php?id=${id}`);
+      const timer = setTimeout(() => { es.close(); reject(new Error('preprocess job timed out')); }, timeoutMs);
+      es.onmessage = (ev) => {
+        let st: Job;
+        try { st = JSON.parse(ev.data); } catch { return; }
+        if (st.status === 'done' || st.status === 'failed' || st.status === 'cancelled') {
+          clearTimeout(timer); es.close(); resolve(st);
+        }
+      };
+      es.onerror = () => { /* EventSource auto-reconnects on transient drops */ };
+    });
+  });
 }
 
-// Recon: long-poll by workdir+type until the server reports running===false.
-export async function pollRecon(workdir: string, type: string, signal?: AbortSignal): Promise<ReconStatus> {
-  for (;;) {
-    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    try {
-      const st = await json<ReconStatus>(
-        `api_jobs.php?workdir=${encodeURIComponent(workdir)}&type=${encodeURIComponent(type)}&wait=1`,
-        signal ? { signal } : undefined,
-      );
-      if (st.running === false) return st;
-    } catch (e) {
-      if (signal?.aborted || (e instanceof DOMException && e.name === 'AbortError')) throw e;
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }
+// Recon: subscribe to events.php (SSE) until the job reaches a terminal state (running===false).
+export function pollRecon(workdir: string, type: string, signal?: AbortSignal): Promise<ReconStatus> {
+  return new Promise<ReconStatus>((resolve, reject) => {
+    if (signal?.aborted) { reject(new DOMException('aborted', 'AbortError')); return; }
+    const es = new EventSource(`events.php?workdir=${encodeURIComponent(workdir)}&type=${encodeURIComponent(type)}`);
+    const onAbort = () => {
+      es.close(); signal?.removeEventListener('abort', onAbort);
+      reject(new DOMException('aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort);
+    es.onmessage = (ev) => {
+      let st: ReconStatus;
+      try { st = JSON.parse(ev.data); } catch { return; }
+      if (st.running === false) { // terminal -> done
+        es.close(); signal?.removeEventListener('abort', onAbort); resolve(st);
+      }
+    };
+    es.onerror = () => { /* EventSource auto-reconnects on transient drops */ };
+  });
 }
 
 // log_stream.php: stream the job log as text chunks.
