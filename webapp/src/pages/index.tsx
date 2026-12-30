@@ -95,25 +95,32 @@ export default function IndexPanel(): ReactNode {
   useEffect(() => { refreshFileOptions(); }, [refreshFileOptions]);
 
   // ---- working folder: select / clear / reload ----
+  // Load a folder's config files into the editors (silent; mirrors legacy setPath).
+  const loadFolderContent = async (name: string) => {
+    await setPathDir(repo + name);
+    const [pulse, logtxt, cdi] = await Promise.all([
+      readFile(repo + name + '/pulse.cfg').catch(() => ''),
+      readFile(repo + name + '/ExperimentLog.txt').catch(() => ''),
+      readFile(repo + name + '/cdi.cfg').catch(() => ''),
+    ]);
+    setMonoconfig(pulse); setNote(logtxt); setCdiConfig(cdi);
+  };
+
   const selectFolder = async (v: string) => {
     const name = v.trim();
     if (!name) { notify('Please enter a valid folder path', 'error'); return; }
     setWorkpathState(name);
     setWorkpath(name);
     try {
-      await setPathDir(repo + name);
-      // load configs into the editors (mirrors setPath configFiles)
-      const [pulse, logtxt, cdi] = await Promise.all([
-        readFile(repo + name + '/pulse.cfg').catch(() => ''),
-        readFile(repo + name + '/ExperimentLog.txt').catch(() => ''),
-        readFile(repo + name + '/cdi.cfg').catch(() => ''),
-      ]);
-      setMonoconfig(pulse); setNote(logtxt); setCdiConfig(cdi);
+      await loadFolderContent(name);
       notify('Working folder selected: ' + name, 'success');
     } catch (e) {
       notify('Error selecting folder: ' + (e as Error).message, 'error');
     }
   };
+
+  // Restore configs for the cookie-persisted work path on load (legacy setPath-on-DOMContentLoaded).
+  useEffect(() => { if (workpath) loadFolderContent(workpath).catch(() => {}); }, []);
   const clearWorkpath = () => { setWorkpathState(''); setWorkpath(''); };
   const reloadImages = () => { setReloadTick(Date.now()); notify('Images reloaded', 'success'); };
   // Template files relevant to this (Monochromatization & CDI) panel only.

@@ -83,21 +83,28 @@ export default function PtychoPanel(): ReactNode {
   useEffect(() => { const o = getCookie('ptycho_outputname'); if (o) setOutputName(o); }, []);
 
   // ---- working folder: select / clear ----
+  const loadFolderContent = async (name: string) => {
+    await setPathDir(repo + name);
+    const [cfg, logtxt] = await Promise.all([
+      readFile(repo + name + '/ptycho.cfg').catch(() => ''),
+      readFile(repo + name + '/ExperimentLog.txt').catch(() => ''),
+    ]);
+    setPtychoConfig(cfg); setNote(logtxt);
+  };
+
   const selectFolder = async (v: string) => {
     const name = v.trim();
     if (!name) { notify('Please enter a valid folder path', 'error'); return; }
     setWorkpathState(name);
     setWorkpath(name);
     try {
-      await setPathDir(repo + name);
-      const [cfg, logtxt] = await Promise.all([
-        readFile(repo + name + '/ptycho.cfg').catch(() => ''),
-        readFile(repo + name + '/ExperimentLog.txt').catch(() => ''),
-      ]);
-      setPtychoConfig(cfg); setNote(logtxt);
+      await loadFolderContent(name);
       notify('Working folder selected: ' + name, 'success');
     } catch (e) { notify('Error selecting folder: ' + (e as Error).message, 'error'); }
   };
+
+  // Restore configs for the cookie-persisted work path on load.
+  useEffect(() => { if (workpath) loadFolderContent(workpath).catch(() => {}); }, []);
   const clearWorkpath = () => { setWorkpathState(''); setWorkpath(''); };
   // Template files relevant to this (Ptychography) panel only.
   const PTYCHO_TEMPLATES = ['ptycho.cfg', 'ExperimentLog.txt'];
