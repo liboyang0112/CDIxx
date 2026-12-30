@@ -375,22 +375,29 @@ add_custom_target(compile_commands_relative ALL
   COMMENT "Installing relative-path compile_commands.json at repo root"
   VERBATIM)
 
-# ---- Webapp (Vite/React frontend) — explicit target, NOT part of ALL ----
-# `ninja webapp` builds the frontend and deploys dist/ -> html/; plain `ninja` builds only C++.
+# ---- Webapp (Vite/React frontend) — part of the default build (`ninja`) ----
+# Built into build/webapp/ and deployed to html/. Rebuilds+redeploys only when webapp sources change.
 # Needs webapp/node_modules — on a fresh machine run `npm install` inside webapp/ once.
 find_program(NPM_EXECUTABLE npm)
 if(NPM_EXECUTABLE)
-  add_custom_target(webapp
-    COMMAND ${NPM_EXECUTABLE} run build
+  set(WEBAPP_OUT ${CMAKE_CURRENT_BINARY_DIR}/webapp)
+  # Source inputs for dependency tracking (CONFIGURE_DEPENDS re-globs when files are added/removed).
+  file(GLOB_RECURSE WEBAPP_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/webapp/src/*
+    ${CMAKE_CURRENT_SOURCE_DIR}/webapp/*.html
+    ${CMAKE_CURRENT_SOURCE_DIR}/webapp/*.ts
+    ${CMAKE_CURRENT_SOURCE_DIR}/webapp/*.json)
+  add_custom_command(
+    OUTPUT ${WEBAPP_OUT}/.webapp-stamp
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${WEBAPP_OUT}/assets
+    COMMAND ${NPM_EXECUTABLE} run build -- --outDir ${WEBAPP_OUT}
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${WEBAPP_OUT}/assets ${CMAKE_CURRENT_SOURCE_DIR}/html/assets
+    COMMAND ${CMAKE_COMMAND} -E copy ${WEBAPP_OUT}/react.html ${CMAKE_CURRENT_SOURCE_DIR}/html/react.html
+    COMMAND ${CMAKE_COMMAND} -E touch ${WEBAPP_OUT}/.webapp-stamp
+    DEPENDS ${WEBAPP_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/webapp
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_CURRENT_SOURCE_DIR}/webapp/dist/assets
-            ${CMAKE_CURRENT_SOURCE_DIR}/html/assets
-    COMMAND ${CMAKE_COMMAND} -E copy
-            ${CMAKE_CURRENT_SOURCE_DIR}/webapp/dist/react.html
-            ${CMAKE_CURRENT_SOURCE_DIR}/html/react.html
-    COMMENT "Building webapp (vite) and deploying dist/ -> html/"
     VERBATIM)
+  add_custom_target(webapp ALL DEPENDS ${WEBAPP_OUT}/.webapp-stamp)
 else()
   message(STATUS "npm not found — 'webapp' target disabled")
 endif()
