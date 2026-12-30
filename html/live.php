@@ -17,23 +17,7 @@ header('Content-Type: application/octet-stream');
 header('X-Accel-Buffering: no');
 header('Cache-Control: no-cache');
 
-define('CDIXX_SOCK', '/tmp/cdixx_server.sock'); // server_run unix socket
-
-// Forward one GET to server_run over its unix socket. Returns [status, body]; status 0 = failed.
-function srv_req(string $path, int $connect_timeout = 10): array {
-    $fp = @stream_socket_client('unix://' . CDIXX_SOCK, $errno, $errstr, $connect_timeout);
-    if (!$fp) return [0, ''];
-    fwrite($fp, "GET $path HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    $resp = stream_get_contents($fp); // blocks until server_run answers and closes
-    fclose($fp);
-    if ($resp === false || $resp === '') return [0, ''];
-    $sep = strpos($resp, "\r\n\r\n");
-    $head = $sep === false ? $resp : substr($resp, 0, $sep);
-    $body = $sep === false ? '' : substr($resp, $sep + 4);
-    $status = 0;
-    if (preg_match('#^HTTP/\S+\s+(\d+)#', $head, $m)) $status = (int)$m[1];
-    return [$status, $body];
-}
+require_once __DIR__ . '/inc/common.php'; // srv_req() + CDIXX_SOCK
 
 $sock_path = isset($_GET['sock']) ? $_GET['sock'] : '';
 if (empty($sock_path)) {

@@ -12,30 +12,11 @@ while (ob_get_level()) ob_end_clean(); // close any active OB layer so flush() s
 @ini_set('output_buffering', 'off'); // flush per chunk, never hold the whole response
 @ini_set('zlib.output_compression', '0'); // compression would buffer the stream
 
-define('CDIXX_SOCK', '/tmp/cdixx_server.sock');
+require_once __DIR__ . '/inc/common.php'; // srv_req() + resolve_workdir()
 
-// Forward one request to server_run over its unix socket. Returns [status, body]; status 0 = failed.
-function srv_req(string $path): array {
-    $fp = @stream_socket_client('unix://' . CDIXX_SOCK, $errno, $errstr, 10);
-    if (!$fp) return [0, ''];
-    fwrite($fp, "GET $path HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    $resp = stream_get_contents($fp);
-    fclose($fp);
-    if ($resp === false || $resp === '') return [0, ''];
-    $sep = strpos($resp, "\r\n\r\n");
-    $head = $sep === false ? $resp : substr($resp, 0, $sep);
-    $body = $sep === false ? '' : substr($resp, $sep + 4);
-    $status = 0;
-    if (preg_match('#^HTTP/\S+\s+(\d+)#', $head, $m)) $status = (int)$m[1];
-    return [$status, $body];
-}
-
-$workdir = $_GET['workdir'] ?? '';
-$type    = $_GET['type'] ?? '';
-if (!$workdir || !$type) { http_response_code(400); exit('need workdir+type'); }
-if (!preg_match('/^[\w.\-\/]+$/', $workdir)) { http_response_code(400); exit('invalid workdir'); }
-if ($workdir[0] !== '/') $workdir = __DIR__ . '/' . $workdir; // repo-relative from the page
-$workdir = realpath($workdir) ?: $workdir;                     // match the server's canonicalized workdir
+$workdir = resolve_workdir((string)($_GET['workdir'] ?? ''), __DIR__);
+$type    = (string)($_GET['type'] ?? '');
+if ($workdir === null || $type === '') { http_response_code(400); exit('need workdir+type'); }
 $algo = $type === 'multiptycho' ? 'multi_ptycho' : $type;
 
 // Resolve the latest job for this workdir+type (same matching as api_jobs.php).
