@@ -1,6 +1,8 @@
 // Live fMP4 stream over Media Source Extensions, with a saved-result-video fallback.
-// Mirrors connectFMP4Stream + showFallbackVideoMJPEG from main.js: while a job runs we
-// stream live.php?sock=... via MSE; when idle we play the saved recon_*.mp4 instead.
+// Mirrors connectFMP4Stream from main.js: while a job runs we stream live.php?sock=... via MSE;
+// when idle we play the saved recon_*.mp4 instead. Segments are QUEUED and drained on updateend
+// (never dropped while the SourceBuffer is busy), and playback is pulled back to buffered.start(0)
+// — never forward-jumped to the live edge (that skip was the old main.js bug).
 import { useEffect, useRef, type ReactNode } from 'react';
 
 const CODECS = [
@@ -17,7 +19,7 @@ export function LiveStream({ sockPath, active, fallbackSrc }: {
 }): ReactNode {
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  // Idle: play the saved result video (mirrors the on-load src set / showFallbackVideoMJPEG).
+  // Idle: play the saved result video (mirrors showFallbackVideoMJPEG).
   useEffect(() => {
     const video = videoRef.current;
     if (!video || active || !fallbackSrc) return;
@@ -27,7 +29,7 @@ export function LiveStream({ sockPath, active, fallbackSrc }: {
     }
   }, [active, fallbackSrc]);
 
-  // Running: stream live fMP4 through MSE.
+  // Running: stream live fMP4 through MSE with a pending queue.
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !active) return;
@@ -39,16 +41,32 @@ export function LiveStream({ sockPath, active, fallbackSrc }: {
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     let connectTimer: number | null = null;
     let objectUrl: string | null = null;
+    const pending: ArrayBuffer[] = [];
 
     const url = 'live.php?sock=' + encodeURIComponent(sockPath);
 
-    function appendSegment(data: ArrayBuffer) {
+    // Drain the queue one fragment at a time, chaining on updateend.
+    function pump() {
       if (stopped || !sourceBuffer || !ready) return;
-      if (sourceBuffer.updating) return;
+      if (sourceBuffer.updating || pending.length === 0) return;
+      const data = pending.shift()!;
       sourceBuffer.addEventListener('updateend', () => {
-        if (!stopped && video) video.currentTime = video.currentTime; // nudge to resume
+        if (stopped || !video) return;
+        try {
+          const b = sourceBuffer!.buffered;
+          // Pull playback back to the buffer start if it fell behind; never jump forward.
+          if (b.length > 0 && video.currentTime < b.start(0)) video.currentTime = b.start(0);
+          if (video.paused) video.play().catch(() => {});
+        } catch { /* ignore */ }
+        pump();
       }, { once: true });
-      try { sourceBuffer.appendBuffer(data); } catch { /* drop frame */ }
+      try { sourceBuffer.appendBuffer(data); } catch { /* drop on quota error */ }
+    }
+
+    function appendSegment(data: ArrayBuffer) {
+      if (stopped) return;
+      pending.push(data);   // queue — never dropped while the buffer is busy
+      pump();
     }
 
     function setupMediaSource() {
@@ -65,6 +83,7 @@ export function LiveStream({ sockPath, active, fallbackSrc }: {
         sourceBuffer = ms.addSourceBuffer(mime);
         ready = true;
         video.play().catch(() => {});
+        pump();
       }, { once: true });
     }
 
@@ -101,9 +120,7 @@ export function LiveStream({ sockPath, active, fallbackSrc }: {
         pos += size;
 
         if (!mediaSource) setupMediaSource();
-        while (!ready && !stopped) await new Promise((r) => setTimeout(r, 10));
-        if (stopped || !sourceBuffer) return;
-        sourceBuffer.appendBuffer(init);
+        appendSegment(init.buffer as ArrayBuffer);
 
         // media segments
         for (;;) {
