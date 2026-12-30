@@ -67,6 +67,7 @@ input[type="text"], input[type="number"], textarea, select {
 }
 input:focus, textarea:focus { outline: none; border-color: var(--accent); }
 textarea { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; resize: vertical; }
+.config-editor textarea { font-size: 15px; }
 
 .field { display: block; margin-bottom: 10px; }
 .field-label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
@@ -93,7 +94,7 @@ textarea { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; res
 /* ---- Log console ---- */
 .log-console {
   background: #0d1117; border: 1px solid var(--border); border-radius: 6px;
-  padding: 10px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+  padding: 10px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px;
   color: #c9d1d9; white-space: pre-wrap; max-height: 240px; overflow-y: auto; margin-top: 8px;
 }
 
