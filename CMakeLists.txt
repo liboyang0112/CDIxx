@@ -389,8 +389,7 @@ if(NPM_EXECUTABLE)
     ${CMAKE_CURRENT_SOURCE_DIR}/webapp/*.json)
   add_custom_command(
     OUTPUT ${WEBAPP_OUT}/.webapp-stamp
-    COMMAND ${CMAKE_COMMAND} -E rm -rf ${WEBAPP_OUT}/assets
-    COMMAND ${NPM_EXECUTABLE} run build -- --outDir ${WEBAPP_OUT}
+    COMMAND ${NPM_EXECUTABLE} run build -- --outDir ${WEBAPP_OUT} --emptyOutDir
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${WEBAPP_OUT}/assets ${CMAKE_CURRENT_SOURCE_DIR}/html/assets
     COMMAND ${CMAKE_COMMAND} -E copy ${WEBAPP_OUT}/react.html ${CMAKE_CURRENT_SOURCE_DIR}/html/react.html
     COMMAND ${CMAKE_COMMAND} -E touch ${WEBAPP_OUT}/.webapp-stamp
