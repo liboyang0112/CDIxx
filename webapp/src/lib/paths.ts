@@ -1,6 +1,6 @@
 // Per-page repo + workpath-cookie logic (ported from main.js).
 // SPA-friendly: each panel binds to its own page key via makePage() instead of
-// deriving the page from the URL (all panels now live on react.html).
+// deriving the page from the URL (all panels now live on index.html).
 export type PageKey = 'index' | 'ptycho' | 'ssptycho' | 'multi_ptycho';
 
 const REPO_MAP: Record<PageKey, string> = {

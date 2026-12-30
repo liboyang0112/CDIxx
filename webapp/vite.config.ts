@@ -15,7 +15,7 @@ const proxy = Object.fromEntries([
 export default defineConfig({
   base: './',
   plugins: [react()],
-  build: { outDir: 'dist', rollupOptions: { input: { react: resolve(root, 'react.html') } } },
+  build: { outDir: 'dist', rollupOptions: { input: { index: resolve(root, 'index.html') } } },
   server: { proxy },
   preview: { proxy },
 });

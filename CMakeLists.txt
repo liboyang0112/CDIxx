@@ -391,7 +391,7 @@ if(NPM_EXECUTABLE)
     OUTPUT ${WEBAPP_OUT}/.webapp-stamp
     COMMAND ${NPM_EXECUTABLE} run build -- --outDir ${WEBAPP_OUT} --emptyOutDir
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${WEBAPP_OUT}/assets ${CMAKE_CURRENT_SOURCE_DIR}/html/assets
-    COMMAND ${CMAKE_COMMAND} -E copy ${WEBAPP_OUT}/react.html ${CMAKE_CURRENT_SOURCE_DIR}/html/react.html
+    COMMAND ${CMAKE_COMMAND} -E copy ${WEBAPP_OUT}/index.html ${CMAKE_CURRENT_SOURCE_DIR}/html/index.html
     COMMAND ${CMAKE_COMMAND} -E touch ${WEBAPP_OUT}/.webapp-stamp
     DEPENDS ${WEBAPP_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/webapp
