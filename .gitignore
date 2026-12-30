@@ -12,6 +12,8 @@ html/myenv.sh
 compile_commands.json
 html/selectGPU.sh
 html/images
+html/index.html
+html/assets
 python/.ipynb_checkpoints
 layui
 # Ignoring all HERMES cache files
