@@ -21,7 +21,8 @@ const CDI_IMAGES: Array<[string, string]> = [
 ];
 
 interface Dataset { bkg: string; img: string; out: string; shiftx: string; shifty: string }
-const emptyDataset = (): Dataset => ({ bkg: '', img: '', out: '', shiftx: '', shifty: '' });
+// Defaults mirror the original layui page (shift 0, per-dataset output names).
+const dataset = (out: string): Dataset => ({ bkg: '', img: '', out, shiftx: '0', shifty: '0' });
 
 function IndexPage(): ReactNode {
   // ---- working folder ----
@@ -36,9 +37,9 @@ function IndexPage(): ReactNode {
 
   // ---- dataset config ----
   const [idata, setIdata] = useState<'1' | '2'>('1');
-  const [ds1, setDs1] = useState<Dataset>(emptyDataset());
-  const [ds2, setDs2] = useState<Dataset>(emptyDataset());
-  const [nmerge, setNmerge] = useState('4');
+  const [ds1, setDs1] = useState<Dataset>(dataset('broad_pattern'));
+  const [ds2, setDs2] = useState<Dataset>(dataset('hene_pattern'));
+  const [nmerge, setNmerge] = useState('3');
   const [symmetric, setSymmetric] = useState(false);
 
   // ---- autocomplete dictionaries ----
@@ -165,9 +166,15 @@ function IndexPage(): ReactNode {
 
   // ---- prepare (process_cdi preprocess job) ----
   const prepare = async () => {
+    const bkg = activeDs.bkg.trim();
+    const img = activeDs.img.trim();
+    const out = activeDs.out.trim();
+    if (!workpath) { notify('Confirm a working folder first', 'error'); return; }
+    if (!bkg || !img) { notify('Select background and pattern images first', 'error'); return; }
+    if (!out) { notify('Set an output name for this data set', 'error'); return; }
     const args = [
-      `${repo}${workpath}/`, activeDs.bkg, activeDs.img, nmerge, activeDs.out,
-      symmetric ? '1' : '0', activeDs.shiftx, activeDs.shifty,
+      `${repo}${workpath}/`, bkg, img, nmerge.trim() || '3', out,
+      symmetric ? '1' : '0', activeDs.shiftx.trim() || '0', activeDs.shifty.trim() || '0',
     ];
     try {
       setPrepareLog('Preparing…');
@@ -287,7 +294,13 @@ function IndexPage(): ReactNode {
         })}
 
         <div className="grid-3">
-          <Field label="Merge factor"><input type="number" value={nmerge} onChange={(e) => setNmerge(e.target.value)} /></Field>
+          <Field label="Merge factor">
+            <select value={nmerge} onChange={(e) => setNmerge(e.target.value)}>
+              {['1', '2', '3', '4', '5', '6', '7', '8'].map((v) => (
+                <option key={v} value={v}>{v === '1' ? 'Do not merge' : `${v}x${v}`}</option>
+              ))}
+            </select>
+          </Field>
           <Field label="Symmetric"><input type="checkbox" checked={symmetric} onChange={(e) => setSymmetric(e.target.checked)} /></Field>
           <Field label="Spectrum file">
             <div className="row">
