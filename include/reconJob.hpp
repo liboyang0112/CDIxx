@@ -6,8 +6,8 @@
 
 // Abstract base for every reconstruction algorithm: inherits the shared config base and
 // implements the common workflow (read -> init -> iterate -> save) once in run(). Subclasses
-// provide the concrete steps; termination is checked between steps and at every iteration
-// boundary via checkCancel().
+// provide the concrete steps; cancellation is cooperative — iteration loops call checkCancel()
+// at each boundary and break, so a cancelled job finalizes through the normal completion path.
 class ReconJob : public readConfig {
 public:
   ReconJob(const char* configfile) : readConfig(configfile) {}
@@ -17,23 +17,22 @@ public:
   // checkpoint (loadState); raw data is always re-read, and a failed or
   // unimplemented load falls back to a fresh initData().
   int run(){
-    readData();  checkCancel();
+    readData();
     bool resumed = restart && loadState();
     if(!resumed) initData();
-    checkCancel();
-    iterate();   checkCancel();
+    iterate();   // loops break on the cancel flag; teardown runs as on normal completion
     saveResults();
     return 0;
   }
 protected:
   virtual void readData() = 0;    // read/init pupil+object or measured patterns (+ calibration)
   virtual void initData() = 0;    // object/iteration initialization (+ geometry report)
-  virtual void iterate() = 0;     // iteration loop — call checkCancel() at each boundary
+  virtual void iterate() = 0;     // iteration loop — if(checkCancel()) break; at each boundary
   virtual void saveResults() = 0; // plots, saved state, video
   // Resume hook: restore iteration state from the saved checkpoint and return
   // true; default false means the class cannot resume and always inits fresh.
   virtual bool loadState(){ return false; }
-  static void checkCancel(){ if(jobctl::cancelled()) throw JobCancelled{}; }
+  static bool checkCancel(){ return jobctl::cancelled(); } // true = cancel requested; loops break on it
 };
 
 // Build the reconstruction job for algo from its config file; nullptr if algo is unknown.

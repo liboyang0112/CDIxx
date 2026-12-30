@@ -410,7 +410,7 @@ complexFormat* CDI::phaseRetrieve(){
   for(; ; iter++){
     int ialgo = algo.next();
     if(ialgo<0) break;
-    checkCancel();
+    if(checkCancel()) break;
     //start iteration
     if(ialgo == shrinkWrap){
       applyGaussMult(patternWave, cuda_gkprime, Real(row>>2)/gaussianSigma, 1); //multiply a gaussian in frequency domain, equivalent to convolution in spatial domain.

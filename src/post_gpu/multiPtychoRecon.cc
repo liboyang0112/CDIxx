@@ -641,7 +641,7 @@ class multi_ptycho : public ReconJob, public broadBand_constRatio{
       Real residual = 0;
       bool momentum_probe = 1;
       loop(iter, nIter){
-        checkCancel();
+        if(checkCancel()) break;
         Real dozernike = iter < zernikeIter && iter%1==0;
         loop(il, nlambda){
           resize_cuda_image(row, column);

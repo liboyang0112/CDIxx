@@ -366,7 +366,7 @@ class ssptycho : public ReconJob{
         propagate_esw.multiplyFresnelPhase(pupilpatternWave);
       }
       for(int iter = 0; iter < nIter; iter++){
-        checkCancel();
+        if(checkCancel()) break;
         // Forward: compute exit wave and FFT
         dozernike = iter < zernikeIter && iter%1==0;
         getMod2(maxCache, pupilpatternWave);

@@ -639,7 +639,7 @@ class ptycho : public ReconJob{
         plt.plotData(beamstop, MOD, 1, 1, "beamstop_after_correction", 0, 0, 0, 0);
       }
       for(int iter = 0; iter < nIter; iter++){
-        checkCancel();
+        if(checkCancel()) break;
         dozernike = iter < zernikeIter && iter%1==0;
         getMod2(maxCache, pupilpatternWave);
         findMax(maxCache, row*column ,d_norm);

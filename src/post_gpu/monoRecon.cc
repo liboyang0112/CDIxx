@@ -121,7 +121,7 @@ public:
 
   void iterate() override {
     for(int j = 0; j < (training ? (training==1? ntraining : ntesting) : 1); j++){
-      checkCancel();
+      if(checkCancel()) break;
       if(runSim){
         if(domnist){
           mnist_dat[j%nconfig]->setIndex((training==2? testingstart:0)+j);

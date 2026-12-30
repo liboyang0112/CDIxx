@@ -419,7 +419,7 @@ class stripedptycho : public ReconJob{
       I2 = findSum(patterns[0])/(row*column);
 
       for(int iter = 0; iter < nIter; iter++){
-        checkCancel();
+        if(checkCancel()) break;
         bool computeResidual = (iter % 100 == 0 || iter == nIter - 1);
         Real err_sum = 0;
         for(int s = 0; s < nDelay; s++){
