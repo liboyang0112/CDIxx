@@ -67,7 +67,8 @@ export default function PtychoPanel(): ReactNode {
   const [probeFrame, setProbeFrame] = useState(0);
   const [probeDist, setProbeDist] = useState(0);
 
-  const outDir = outputName.trim();
+  // recon results are written to the config's outputDir; diagnostics use the output-name field
+  const outDir = (ptychoConfig.match(/outputDir\s*=\s*"([^"]*)"/)?.[1] ?? outputName.trim()).replace(/\/+$/, '');
   const reconSrc = useCallback(
     (id: string) => `${repo}${workpath}/${outDir}/${id}.jpg?t=${reloadTick}`,
     [workpath, outDir, reloadTick],

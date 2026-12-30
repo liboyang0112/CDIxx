@@ -61,7 +61,8 @@ export default function SsptychoPanel(): ReactNode {
   const [degree, setDegree] = useState(0);
   const [flip, setFlip] = useState(1);
 
-  const outDir = outputName.trim();
+  // recon results are written to the config's outputDir; diagnostics use the output-name field
+  const outDir = (ssptychoConfig.match(/outputDir\s*=\s*"([^"]*)"/)?.[1] ?? outputName.trim()).replace(/\/+$/, '');
   const reconSrc = useCallback(
     (id: string) => `${repo}${workpath}/${outDir}/${id}.jpg?t=${reloadTick}`,
     [workpath, outDir, reloadTick],

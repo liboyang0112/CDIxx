@@ -61,7 +61,8 @@ export default function MultiPtychoPanel(): ReactNode {
   const [degree, setDegree] = useState(0);
   const [flip, setFlip] = useState(1);
 
-  const outDir = outputName.trim();
+  // recon results are written to the config's outputDir; diagnostics use the output-name field
+  const outDir = (multiConfig.match(/outputDir\s*=\s*"([^"]*)"/)?.[1] ?? outputName.trim()).replace(/\/+$/, '');
   const reconSrc = useCallback(
     (id: string) => `${repo}${workpath}/${outDir}/${id}.jpg?t=${reloadTick}`,
     [workpath, outDir, reloadTick],
@@ -192,7 +193,7 @@ export default function MultiPtychoPanel(): ReactNode {
 
   // ---- show all wavelengths: detect nlambda from recon_pupil_*.jpg and rebuild grid ----
   const showAllWavelengths = async () => {
-    const out = outputName.trim();
+    const out = outDir;
     if (!out) { notify('Please enter output directory name', 'error'); return; }
     try {
       const files = await listFiles(`ls ${repo}${workpath}/${out}/recon_pupil_*.jpg 2>/dev/null | sort -V`);
