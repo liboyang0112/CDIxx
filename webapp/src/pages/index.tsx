@@ -35,6 +35,7 @@ export default function IndexPanel(): ReactNode {
   // ---- working folder ----
   const [workpath, setWorkpathState] = useState<string>(getWorkpath() ?? '');
   const [folders, setFolders] = useState<string[]>([]);
+  const [foldersLoaded, setFoldersLoaded] = useState(false);
   const [folderQuery, setFolderQuery] = useState('');
 
   // ---- configs / notes ----
@@ -86,7 +87,9 @@ export default function IndexPanel(): ReactNode {
 
   // ---- initial data loads ----
   const loadFolders = useCallback(() => {
-    listFiles(`cd ${repo} && ls -dt */ 2>/dev/null`).then((d) => setFolders(d.map((x) => (x.endsWith('/') ? x.slice(0, -1) : x)))).catch(() => {});
+    listFiles(`cd ${repo} && ls -dt */ 2>/dev/null`)
+      .then((d) => { setFolders(d.map((x) => (x.endsWith('/') ? x.slice(0, -1) : x))); setFoldersLoaded(true); })
+      .catch(() => setFoldersLoaded(true));
   }, []);
 
   const refreshFileOptions = useCallback(() => {
@@ -123,17 +126,32 @@ export default function IndexPanel(): ReactNode {
     if (!workpath) { notify('Select a folder first', 'error'); return; }
     window.open(`${repo}${workpath}/`, '_blank');
   };
+  // Template files relevant to this (Monochromatization & CDI) panel only.
+  const CDI_TEMPLATES = ['cdi.cfg', 'pulse.cfg', 'ExperimentLog.txt'];
   const createFolder = async () => {
     const raw = window.prompt('New folder name:');
     if (raw === null) return;
     const name = raw.trim();
     if (!name) { notify('Folder name cannot be empty', 'error'); return; }
     try {
-      await runCommand(`mkdir -p ${repo}${name}`);
+      const tpl = CDI_TEMPLATES.map((f) => `default/${f}`).join(' ');
+      await runCommand(`mkdir -p ${repo}${name} && cp ${tpl} ${repo}${name}/`);
       await loadFolders();
       await selectFolder(name);
-      notify(`Folder created: ${name}`, 'success');
+      notify(`Folder created (template copied): ${name}`, 'success');
     } catch (e) { notify('Error creating folder: ' + (e as Error).message, 'error'); }
+  };
+  const deleteFolder = async () => {
+    if (!workpath) { notify('Select a folder to delete first', 'error'); return; }
+    const ok = window.confirm(`Delete folder '${workpath}' and all its contents? This cannot be undone.`);
+    if (!ok) return;
+    try {
+      await runCommand(`rm -rf ${repo}${workpath}`);
+      setWorkpathState('');
+      setWorkpath('');
+      await loadFolders();
+      notify(`Folder deleted: ${workpath}`, 'success');
+    } catch (e) { notify('Error deleting folder: ' + (e as Error).message, 'error'); }
   };
 
   // ---- save handlers ----
@@ -269,7 +287,8 @@ export default function IndexPanel(): ReactNode {
         <input type="search" className="folder-search" placeholder="Search folders..." value={folderQuery} onChange={(e) => setFolderQuery(e.target.value)} />
         <div className="folder-list">
           <button type="button" className="folder-item folder-add" onClick={createFolder} title="Create new folder">+</button>
-          {visibleFolders.length === 0 && <span className="muted">{folderQuery.trim() ? 'No folders match' : 'No folders yet'}</span>}
+          <button type="button" className="folder-item folder-del" onClick={deleteFolder} disabled={!workpath} title="Delete selected folder">-</button>
+          {visibleFolders.length === 0 && <span className="muted">{!foldersLoaded ? 'Loading folders...' : (folderQuery.trim() ? 'No folders match' : 'No folders yet')}</span>}
           {visibleFolders.map((f) => (
             <button key={f} type="button"
               className={`folder-item ${workpath === f ? 'selected' : ''}`}
