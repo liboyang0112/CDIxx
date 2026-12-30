@@ -1,5 +1,6 @@
-// Live fMP4 stream over Media Source Extensions (ported from connectFMP4Stream in main.js).
-// Streams live.php?sock=<path> while a job is active; tears down cleanly on stop/unmount.
+// Live fMP4 stream over Media Source Extensions, with a saved-result-video fallback.
+// Mirrors connectFMP4Stream + showFallbackVideoMJPEG from main.js: while a job runs we
+// stream live.php?sock=... via MSE; when idle we play the saved recon_*.mp4 instead.
 import { useEffect, useRef, type ReactNode } from 'react';
 
 const CODECS = [
@@ -9,80 +10,80 @@ const CODECS = [
   'video/mp4;codecs="avc1.42001f"',
 ];
 
-interface Pipeline {
-  mediaSource: MediaSource | null;
-  sourceBuffer: SourceBuffer | null;
-  reader: ReadableStreamDefaultReader<Uint8Array> | null;
-  ready: boolean;
-  stopped: boolean;
-  connectTimer: number | null;
-  monitorTimer: number | null;
-  objectUrl: string | null;
-}
-
-export function LiveStream({ sockPath, active, onStatus }: {
+export function LiveStream({ sockPath, active, fallbackSrc }: {
   sockPath: string;
   active: boolean;
-  onStatus?: (live: boolean) => void;
+  fallbackSrc?: string;
 }): ReactNode {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const pipe = useRef<Pipeline | null>(null);
 
+  // Idle: play the saved result video (mirrors the on-load src set / showFallbackVideoMJPEG).
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || active || !fallbackSrc) return;
+    if (video.getAttribute('src') !== fallbackSrc) {
+      video.src = fallbackSrc;
+      video.play().catch(() => {});
+    }
+  }, [active, fallbackSrc]);
+
+  // Running: stream live fMP4 through MSE.
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !active) return;
 
-    const state: Pipeline = {
-      mediaSource: null, sourceBuffer: null, reader: null,
-      ready: false, stopped: false, connectTimer: null, monitorTimer: null, objectUrl: null,
-    };
-    pipe.current = state;
+    let stopped = false;
+    let ready = false;
+    let mediaSource: MediaSource | null = null;
+    let sourceBuffer: SourceBuffer | null = null;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    let connectTimer: number | null = null;
+    let objectUrl: string | null = null;
 
     const url = 'live.php?sock=' + encodeURIComponent(sockPath);
 
     function appendSegment(data: ArrayBuffer) {
-      if (state.stopped || !state.sourceBuffer || !state.ready) return;
-      if (state.sourceBuffer.updating) return;
-      state.sourceBuffer.addEventListener('updateend', () => {
-        if (!state.stopped && video) video.currentTime = video.currentTime; // nudge to resume
+      if (stopped || !sourceBuffer || !ready) return;
+      if (sourceBuffer.updating) return;
+      sourceBuffer.addEventListener('updateend', () => {
+        if (!stopped && video) video.currentTime = video.currentTime; // nudge to resume
       }, { once: true });
-      try { state.sourceBuffer.appendBuffer(data); } catch { /* drop frame */ }
+      try { sourceBuffer.appendBuffer(data); } catch { /* drop frame */ }
     }
 
     function setupMediaSource() {
-      if (state.mediaSource && state.mediaSource.readyState !== 'closed') state.mediaSource.close();
-      state.ready = false;
-      state.sourceBuffer = null;
+      if (mediaSource && mediaSource.readyState !== 'closed') mediaSource.close();
+      ready = false;
+      sourceBuffer = null;
       const ms = new MediaSource();
-      state.mediaSource = ms;
-      state.objectUrl = URL.createObjectURL(ms);
-      if (video) video.src = state.objectUrl;
+      mediaSource = ms;
+      objectUrl = URL.createObjectURL(ms);
+      video.src = objectUrl;
       ms.addEventListener('sourceopen', () => {
         const mime = CODECS.find((t) => MediaSource.isTypeSupported(t));
-        if (!mime || !video) return;
-        state.sourceBuffer = ms.addSourceBuffer(mime);
-        state.ready = true;
-        onStatus?.(true);
+        if (!mime) return;
+        sourceBuffer = ms.addSourceBuffer(mime);
+        ready = true;
         video.play().catch(() => {});
       }, { once: true });
     }
 
     async function connect() {
-      if (state.stopped || !active) return;
+      if (stopped || !active) return;
       try {
         const resp = await fetch(url + '&t=' + Date.now());
         if (!resp.ok || !resp.body) {
-          state.connectTimer = window.setTimeout(connect, 2000);
+          connectTimer = window.setTimeout(connect, 2000);
           return;
         }
-        const reader = resp.body.getReader();
-        state.reader = reader;
+        const rd = resp.body.getReader();
+        reader = rd;
 
         let buf = new Uint8Array(0);
         let pos = 0;
         const ensure = async (n: number) => {
           while (pos + n > buf.length) {
-            const { done, value } = await reader.read();
+            const { done, value } = await rd.read();
             if (done) return false;
             const next = new Uint8Array(buf.length + value.length);
             next.set(buf, 0); next.set(value, buf.length);
@@ -92,22 +93,21 @@ export function LiveStream({ sockPath, active, onStatus }: {
         };
 
         // init segment: 4-byte big-endian size + box
-        if (!(await ensure(4))) { state.connectTimer = window.setTimeout(connect, 2000); return; }
+        if (!(await ensure(4))) { connectTimer = window.setTimeout(connect, 2000); return; }
         let size = (buf[pos] << 24) | ((buf[pos + 1] & 0xff) << 16) | ((buf[pos + 2] & 0xff) << 8) | (buf[pos + 3] & 0xff);
         pos += 4;
-        if (!(await ensure(size))) { state.connectTimer = window.setTimeout(connect, 2000); return; }
+        if (!(await ensure(size))) { connectTimer = window.setTimeout(connect, 2000); return; }
         const init = buf.slice(pos, pos + size);
         pos += size;
 
-        if (!state.mediaSource) setupMediaSource();
-        // wait for source buffer to be ready before appending init
-        while (!state.ready && !state.stopped) await new Promise((r) => setTimeout(r, 10));
-        if (state.stopped || !state.sourceBuffer) return;
-        state.sourceBuffer.appendBuffer(init);
+        if (!mediaSource) setupMediaSource();
+        while (!ready && !stopped) await new Promise((r) => setTimeout(r, 10));
+        if (stopped || !sourceBuffer) return;
+        sourceBuffer.appendBuffer(init);
 
         // media segments
         for (;;) {
-          if (state.stopped) break;
+          if (stopped) break;
           let ok = true;
           try { ok = await ensure(4); } catch { break; }
           if (!ok) break;
@@ -121,25 +121,23 @@ export function LiveStream({ sockPath, active, onStatus }: {
           appendSegment(frag.buffer as ArrayBuffer);
         }
       } catch { /* connection error */ }
-      if (!state.stopped && active) state.connectTimer = window.setTimeout(connect, 1000);
+      if (!stopped && active) connectTimer = window.setTimeout(connect, 1000);
     }
 
     connect();
 
     return () => {
-      state.stopped = true;
-      if (state.connectTimer) clearTimeout(state.connectTimer);
-      try { state.reader?.cancel(); } catch { /* ignore */ }
-      try { if (state.mediaSource && state.mediaSource.readyState !== 'closed') state.mediaSource.close(); } catch { /* ignore */ }
-      if (state.objectUrl && video?.src?.startsWith('blob:')) URL.revokeObjectURL(state.objectUrl);
-      onStatus?.(false);
-      pipe.current = null;
+      stopped = true;
+      if (connectTimer !== null) clearTimeout(connectTimer);
+      try { reader?.cancel(); } catch { /* ignore */ }
+      try { if (mediaSource && mediaSource.readyState !== 'closed') mediaSource.close(); } catch { /* ignore */ }
+      if (objectUrl && video.src.startsWith('blob:')) URL.revokeObjectURL(objectUrl);
     };
   }, [sockPath, active]);
 
   return (
     <div className="stream-wrap">
-      <video ref={videoRef} controls autoPlay muted playsInline />
+      <video ref={videoRef} controls autoPlay loop muted playsInline />
     </div>
   );
 }

@@ -10,19 +10,26 @@ import { Toaster, notify, Section, Autocomplete, ConfigEditor, Field } from '../
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
 
-// Result images shown in the CDI section (mirrors loadImage() in index.js).
+// Monochromatization result images (mirrors loadImage(): logimg / solved / residual_img).
+const MONO_IMAGES: Array<[string, string]> = [
+  ['mergedlog0.jpg', 'Monochromatization input'],
+  ['solvedlog0.jpg', 'Solved monochromatic pattern'],
+  ['residual_pulseGen.jpg', 'Residual of monochromatization'],
+];
+// CDI result images (mirrors loadImage(): recon_input / recon / recon_phase).
 const CDI_IMAGES: Array<[string, string]> = [
-  ['recon_intensity_cropped.png', 'CDI Reconstruction'],
-  ['recon_phase_cropped.png', 'Reconstruction Phase'],
-  ['init_logpattern.jpg', 'CDI Input'],
-  ['mergedlog0.jpg', 'Monochromatization Input'],
-  ['solvedlog0.jpg', 'Solved Pattern'],
-  ['residual_pulseGen.jpg', 'Residual Image'],
+  ['init_logpattern.jpg', 'CDI input'],
+  ['recon_intensity_cropped.png', 'CDI reconstruction intensity'],
+  ['recon_phase_cropped.png', 'CDI reconstruction phase'],
 ];
 
 interface Dataset { bkg: string; img: string; out: string; shiftx: string; shifty: string }
 // Defaults mirror the original layui page (shift 0, per-dataset output names).
 const dataset = (out: string): Dataset => ({ bkg: '', img: '', out, shiftx: '0', shifty: '0' });
+
+function PdfEmbed({ src, height = 300 }: { src: string; height?: number }): ReactNode {
+  return <iframe className="pdf-embed" src={src} title="PDF viewer" style={{ height }} />;
+}
 
 function IndexPage(): ReactNode {
   // ---- working folder ----
@@ -324,6 +331,8 @@ function IndexPage(): ReactNode {
           ))}
         </div>
 
+        <PdfEmbed src={imgSrc('spectra.pdf')} height={220} />
+
         <Field label="Other files">
           <input type="file" multiple onChange={(e) => uploadMisc(e.target.files)} />
         </Field>
@@ -339,8 +348,24 @@ function IndexPage(): ReactNode {
             {monoRunning ? 'Terminate Monochromatization' : 'Run Monochromatization'}
           </button>
         </div>
-        <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={monoRunning} />
-        {monoLog && <div className="log-console">{monoLog}</div>}
+        <div className="subsection-title">Live Monochromatization</div>
+        <div className="stream-log-grid">
+          <div className="stream-panel">
+            <div className="stream-header"><span className={`stream-status ${monoRunning ? 'live' : ''}`} />Mono Live Stream</div>
+            <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={monoRunning} fallbackSrc={`${repo}${workpath}/recon_mono.mp4`} />
+          </div>
+          <div className="log-console stream-log">{monoLog || 'No log available'}</div>
+        </div>
+        <div className="subsection-title">Monochromatization Results</div>
+        <div className="image-grid">
+          {MONO_IMAGES.map(([f, cap]) => (
+            <figure key={f} className="image-figure" onClick={() => setSelectedImg(f)} onDoubleClick={() => setInspectSrc(imgSrc(f))}>
+              <img src={imgSrc(f)} alt={cap} style={selectedImg === f ? transformStyle : undefined} />
+              <figcaption className="caption">{cap}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <PdfEmbed src={imgSrc('residual_iter_pulseGen.pdf')} height={300} />
       </Section>
 
       {/* ---- CDI Reconstruction ---- */}
@@ -354,9 +379,15 @@ function IndexPage(): ReactNode {
           </button>
           <button type="button" className="btn ghost" onClick={computePrtf}>Compute PRTF</button>
         </div>
-        <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={cdiRunning} />
-        {cdiLog && <div className="log-console">{cdiLog}</div>}
-
+        <div className="subsection-title">Live Reconstruction</div>
+        <div className="stream-log-grid">
+          <div className="stream-panel">
+            <div className="stream-header"><span className={`stream-status ${cdiRunning ? 'live' : ''}`} />Live Stream</div>
+            <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={cdiRunning} fallbackSrc={`${repo}${workpath}/recon_object.mp4`} />
+          </div>
+          <div className="log-console stream-log">{cdiLog || 'No log available'}</div>
+        </div>
+        <div className="subsection-title">CDI Reconstruction Results</div>
         <div className="image-grid">
           {CDI_IMAGES.map(([f, cap]) => (
             <figure key={f} className="image-figure" onClick={() => setSelectedImg(f)} onDoubleClick={() => setInspectSrc(imgSrc(f))}>
@@ -365,6 +396,7 @@ function IndexPage(): ReactNode {
             </figure>
           ))}
         </div>
+        <PdfEmbed src={imgSrc('prtf.pdf')} height={300} />
       </Section>
 
       {/* ---- Floating image tools ---- */}

@@ -130,6 +130,16 @@ textarea { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; res
 .stream-status.live { background: var(--success); }
 video, .stream-img { width: 100%; max-height: 420px; background: #0d1117; border-radius: 8px; }
 
+/* ---- Side-by-side stream + log (mirrors the layui grid) ---- */
+.subsection-title { color: var(--muted); font-size: 13px; font-weight: 600; margin: 16px 0 4px; }
+.stream-log-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 10px 0; aspect-ratio: 2 / 1; }
+.stream-panel { display: flex; flex-direction: column; overflow: hidden; background: #000; border: 1px solid var(--border); border-radius: 10px; min-height: 0; }
+.stream-header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(255,255,255,.06); font-size: 13px; flex-shrink: 0; }
+.stream-panel .stream-wrap { flex: 1; min-height: 0; margin-top: 0; display: flex; }
+.stream-panel .stream-wrap video { flex: 1; width: 100%; height: 100%; max-height: none; object-fit: contain; min-height: 0; border-radius: 0; }
+.stream-log { margin-top: 0; max-height: none; overflow-y: auto; min-height: 0; }
+@media (max-width: 760px) { .stream-log-grid { grid-template-columns: 1fr; aspect-ratio: auto; } .stream-panel .stream-wrap video { max-height: 420px; } }
+
 /* ---- Toaster ---- */
 .toaster { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; flex-direction: column; gap: 8px; }
 .toast { padding: 9px 16px; border-radius: 8px; font-size: 13px; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.35); animation: toast-in .2s ease; }
