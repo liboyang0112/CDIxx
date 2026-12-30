@@ -51,57 +51,73 @@ void propagator::angularSpectrumPropagateReverse(complexFormat* input, complexFo
 }
 
 void propagator::obliquePropagateFwd(complexFormat* input, complexFormat* output, Real thetaRad){
+  bool inplace = (input == output);   // rotate kernel gathers from src; aliased call needs a scratch dst
+  complexFormat* scratch = inplace ? (complexFormat*)memMngr.borrowCache((row*column)*sizeof(complexFormat)) : nullptr;
+  complexFormat* mid = inplace ? scratch : output;
   cudaConvertFO(input);   // center Gaussian at origin before FFT to avoid checkerboard phase
-  myFFT(input, output);
-  applyNorm(output, 1./(row*column));
-  cudaConvertFO(output);
+  myFFT(input, mid);
+  applyNorm(mid, 1./(row*column));
+  cudaConvertFO(mid);
   Real lambda_over_imagesize = lambda/(pixelsize*row);
   Real a = 2*M_PI*distance/lambda;   // match standard angular spectrum: a=2pi*D/lambda
   Real b = lambda_over_imagesize*lambda_over_imagesize;
-  obliqueRotatePhase(output, input, a, b, sinf(thetaRad), cosf(thetaRad), +1);
+  obliqueRotatePhase(mid, input, a, b, sinf(thetaRad), cosf(thetaRad), +1);
   cudaConvertFO(input);
   myIFFT(input, output);
   cudaConvertFO(output);   // fftshift output so DC is centered for display
+  if(inplace) memMngr.returnCache(scratch);
 }
 void propagator::obliquePropagateBwd(complexFormat* input, complexFormat* output, Real thetaRad){
+  bool inplace = (input == output);   // rotate kernel gathers from src; aliased call needs a scratch dst
+  complexFormat* scratch = inplace ? (complexFormat*)memMngr.borrowCache((row*column)*sizeof(complexFormat)) : nullptr;
+  complexFormat* mid = inplace ? scratch : output;
   cudaConvertFO(input);   // center Gaussian at origin before FFT to avoid checkerboard phase
-  myFFT(input, output);
-  applyNorm(output, 1./(row*column));
-  cudaConvertFO(output);
+  myFFT(input, mid);
+  applyNorm(mid, 1./(row*column));
+  cudaConvertFO(mid);
   Real lambda_over_imagesize = lambda/(pixelsize*row);
   Real a = 2*M_PI*distance/lambda;   // match standard angular spectrum: a=2pi*D/lambda
   Real b = lambda_over_imagesize*lambda_over_imagesize;
-  obliqueRotatePhase(output, input, a, b, sinf(thetaRad), cosf(thetaRad), -1);
+  obliqueRotatePhase(mid, input, a, b, sinf(thetaRad), cosf(thetaRad), -1);
   cudaConvertFO(input);
   myIFFT(input, output);
   cudaConvertFO(output);   // fftshift output so DC is centered for display
+  if(inplace) memMngr.returnCache(scratch);
 }
 
 void propagator::obliquePropagateFwdAniso(complexFormat* input, complexFormat* output, Real thetaRad, int zeropad){
+  bool inplace = (input == output);   // rotate kernel gathers from src; aliased call needs a scratch dst
+  complexFormat* scratch = inplace ? (complexFormat*)memMngr.borrowCache((row*column)*sizeof(complexFormat)) : nullptr;
+  complexFormat* mid = inplace ? scratch : output;
   cudaConvertFO(input);
-  myFFT(input, output);
-  applyNorm(output, 1./(row*column));
-  cudaConvertFO(output);
+  myFFT(input, mid);
+  applyNorm(mid, 1./(row*column));
+  cudaConvertFO(mid);
   Real lambda_over_imagesize = lambda/(pixelsize*row);
   Real a = 2*M_PI*distance/lambda;
   Real b = lambda_over_imagesize*lambda_over_imagesize;
-  obliqueRotatePhaseAniso(output, input, a, b, sinf(thetaRad), cosf(thetaRad), +1, zeropad);
+  obliqueRotatePhaseAniso(mid, input, a, b, sinf(thetaRad), cosf(thetaRad), +1, zeropad);
   cudaConvertFO(input);
   myIFFT(input, output);
   cudaConvertFO(output);
+  if(inplace) memMngr.returnCache(scratch);
 }
 
 void propagator::obliquePropagateBwdAniso(complexFormat* input, complexFormat* output, Real thetaRad, int zeropad){
+  bool inplace = (input == output);   // rotate kernel gathers from src; aliased call needs a scratch dst
+  complexFormat* scratch = inplace ? (complexFormat*)memMngr.borrowCache((row*column)*sizeof(complexFormat)) : nullptr;
+  complexFormat* mid = inplace ? scratch : output;
   cudaConvertFO(input);
-  myFFT(input, output);
-  applyNorm(output, 1./(row*column));
-  cudaConvertFO(output);
+  myFFT(input, mid);
+  applyNorm(mid, 1./(row*column));
+  cudaConvertFO(mid);
   Real lambda_over_imagesize = lambda/(pixelsize*row);
   Real a = 2*M_PI*distance/lambda;
   Real b = lambda_over_imagesize*lambda_over_imagesize;
-  obliqueRotatePhaseAniso(output, input, a, b, sinf(thetaRad), cosf(thetaRad), -1, zeropad);
+  obliqueRotatePhaseAniso(mid, input, a, b, sinf(thetaRad), cosf(thetaRad), -1, zeropad);
   cudaConvertFO(input);
   myIFFT(input, output);
   cudaConvertFO(output);
+  if(inplace) memMngr.returnCache(scratch);
 }
 

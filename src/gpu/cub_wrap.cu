@@ -2,7 +2,8 @@
 #include "cudaDefs_h.cu"
 #include "cudaConfig.hpp"
 #include "cuComplex.h"
-#include <cub/cub.cuh>
+#include <cub/device/device_reduce.cuh>
+#include <cub/util_type.cuh>
 
 #define operatorStructT(name, expression...)\
 struct Struct##name\

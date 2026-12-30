@@ -324,13 +324,10 @@ class ptycho : public ReconJob{
       plt.plotData(pupilpatternWave_t, HSV, 0, 1, "pupilWave", 0, 0, 1, "pupilWave");
       init_fft(row,column);
       if(tiltAngle != 0){
-        myCuDMalloc(complexFormat, d_pupil_copy, row*column);
-        myMemcpyD2D(d_pupil_copy, pupilpatternWave_t, row*column*sizeof(complexFormat));
         if(aniso)
-          propagate_pupil.obliquePropagateFwdAniso(d_pupil_copy, pupilpatternWave_t, tiltAngle);
+          propagate_pupil.obliquePropagateFwdAniso(pupilpatternWave_t, pupilpatternWave_t, tiltAngle);
         else
-          propagate_pupil.obliquePropagateFwd(d_pupil_copy, pupilpatternWave_t, tiltAngle);
-        myCuFree(d_pupil_copy);
+          propagate_pupil.obliquePropagateFwd(pupilpatternWave_t, pupilpatternWave_t, tiltAngle);
       } else {
         propagate_pupil.angularSpectrumPropagate(pupilpatternWave_t, pupilpatternWave_t);
       }
@@ -449,13 +446,10 @@ class ptycho : public ReconJob{
       resize_cuda_image(row,column);
       pupilFunc(pupilpatternWave, pupilSize);
       if(tiltAngle != 0){
-        myCuDMalloc(complexFormat, d_pupil_copy, row*column);
-        myMemcpyD2D(d_pupil_copy, pupilpatternWave, row*column*sizeof(complexFormat));
         if(aniso)
-          propagate_pupil.obliquePropagateFwdAniso(d_pupil_copy, pupilpatternWave, tiltAngle);
+          propagate_pupil.obliquePropagateFwdAniso(pupilpatternWave, pupilpatternWave, tiltAngle);
         else
-          propagate_pupil.obliquePropagateFwd(d_pupil_copy, pupilpatternWave, tiltAngle);
-        myCuFree(d_pupil_copy);
+          propagate_pupil.obliquePropagateFwd(pupilpatternWave, pupilpatternWave, tiltAngle);
       } else {
         propagate_pupil.angularSpectrumPropagate(pupilpatternWave, pupilpatternWave);
       }
@@ -531,7 +525,7 @@ class ptycho : public ReconJob{
     void initData() override { initObject(); }
     void saveResults() override {}
 
-    void iterate(){
+    void iterate() override {
       if(!doIteration) return;
       resetPosition();
       resize_cuda_image(row,column);
@@ -795,11 +789,8 @@ class ptycho : public ReconJob{
             propagate_complete.removeFresnelPhase(pupilpatternWave);
           }
           if(tiltAngle != 0){
-            myCuDMalloc(complexFormat, d_pupil_copy2, row*column);
-            myMemcpyD2D(d_pupil_copy2, pupilpatternWave, row*column*sizeof(complexFormat));
-            if(aniso) propagate_pupil.obliquePropagateFwdAniso(d_pupil_copy2, pupilpatternWave, tiltAngle);
-            else      propagate_pupil.obliquePropagateFwd(d_pupil_copy2, pupilpatternWave, tiltAngle);
-            myCuFree(d_pupil_copy2);
+            if(aniso) propagate_pupil.obliquePropagateFwdAniso(pupilpatternWave, pupilpatternWave, tiltAngle);
+            else      propagate_pupil.obliquePropagateFwd(pupilpatternWave, pupilpatternWave, tiltAngle);
           } else {
             propagate_pupil.angularSpectrumPropagate(pupilpatternWave, pupilpatternWave);
           }

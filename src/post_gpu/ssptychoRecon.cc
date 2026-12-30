@@ -304,7 +304,7 @@ class ssptycho : public ReconJob{
     void initData() override { if(doIteration) initIteration(); }
     void saveResults() override { if(doIteration){ plotEachBeam(); plotResults(); } }
 
-    void iterate(){
+    void iterate() override {
       if(!doIteration) return;
       Real norm = 1./sqrt(row*column);
       // Allocate block buffers

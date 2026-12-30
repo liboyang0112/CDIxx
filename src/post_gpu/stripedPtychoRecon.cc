@@ -385,13 +385,11 @@ class stripedptycho : public ReconJob{
     void initData() override { if(doIteration){ gratingCalib(); allocateMasksum(); } }
     void saveResults() override {}
 
-    void iterate(){
+    void iterate() override {
       if(!doIteration) return;
       Real norm = 1./sqrt(row*column);
       myCuDMalloc(complexFormat, esw, row*column);
       myCuDMallocClean(complexFormat, objectWave_prev, row*column);
-      myCuDMallocClean(complexFormat, probe_prev, row*column);
-      myCuDMalloc(complexFormat, probestep, row*column);
       myCuDMalloc(Real, split_mask_tmp, (row/split)*(column/split));
       myCuDMalloc(complexFormat, objeff, row*column);
       resize_cuda_image(row/split, column/split);
@@ -400,11 +398,7 @@ class stripedptycho : public ReconJob{
       resize_cuda_image(row, column);
       pad(split_mask_tmp, split_mask, row/split, column/split);
       myCuFree(split_mask_tmp);
-      int update_probe_iter = 4000;
-      Real objMax, probeMax;
       myCuDMalloc(Real, maxCache, row*column);
-      myCuDMalloc(Real, d_norm, 2);
-      myDMalloc(Real, h_norm, 2);
 
       Real tk = 0.5+sqrt(1.25);
       Real tkp1;

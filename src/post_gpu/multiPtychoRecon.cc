@@ -19,6 +19,7 @@
 #include "misc.hpp"
 #include "ptycho.hpp"
 #include "beamDecomposition.hpp"
+#include "patternCorrection.hpp"
 #include "broadBand.hpp"
 #include "material.hpp"
 #include "tvFilter.hpp"
@@ -327,12 +328,22 @@ class multi_ptycho : public ReconJob, public broadBand_constRatio{
         myMemcpyD2D(cur_pat, pupilpatternWave_t, row*column*sizeof(complexFormat));
         applyNorm(cur_pat, spectra[i]);
         propagate_pupil.lambda = lambdas[i]*lambda;
-        propagate_pupil.angularSpectrumPropagate(cur_pat, cur_pat);
+        if(tiltAngle != 0){
+          if(aniso) propagate_pupil.obliquePropagateFwdAniso(cur_pat, cur_pat, tiltAngle);
+          else      propagate_pupil.obliquePropagateFwd(cur_pat, cur_pat, tiltAngle);
+        } else {
+          propagate_pupil.angularSpectrumPropagate(cur_pat, cur_pat);
+        }
         fmt::println("{} {} = {}", i, lambdas[i]*lambda, spectra[i]);
       }
       applyNorm(pupilpatternWave_t, spectra[0]);
       propagate_pupil.lambda = lambdas[0]*lambda;
-      propagate_pupil.angularSpectrumPropagate(pupilpatternWave_t, pupilpatternWave_t);
+      if(tiltAngle != 0){
+        if(aniso) propagate_pupil.obliquePropagateFwdAniso(pupilpatternWave_t, pupilpatternWave_t, tiltAngle);
+        else      propagate_pupil.obliquePropagateFwd(pupilpatternWave_t, pupilpatternWave_t, tiltAngle);
+      } else {
+        propagate_pupil.angularSpectrumPropagate(pupilpatternWave_t, pupilpatternWave_t);
+      }
       plt.plotData(pupilpatternWave_t, HSV, 0, 1./spectra[0], "probeWave", 0, 0, 1, "probeWave");
     }
     void initPosition(){
@@ -387,6 +398,25 @@ class multi_ptycho : public ReconJob, public broadBand_constRatio{
           else addMod2(patterns[i], esw, 1./(row*column));
         }
 
+        if(tiltAngle != 0){
+          resize_cuda_image(row, column);
+          plt.plotData(patterns[i], MOD, 1, exposure, ("sim_b4distortion"+to_string(i)).c_str(), 1, 0, 1, 0);
+          myCuDMalloc(Real, d_center, row*column);
+          myCuDMalloc(Real, d_tilted, row*column);
+          myCuDMalloc(Real, d_corrected, row*column);
+          myMemcpyD2D(d_center, patterns[i], row*column*sizeof(Real));
+          cudaConvertFO(d_center);
+          reflSimulateTilted(d_center, d_tilted, tiltAngle, d, pixelsize, row, column, useSineLens, aniso, lanczos);
+          plt.plotData(d_tilted, MOD, 0, exposure, ("sim_afterDistortion"+to_string(i)).c_str(), 1, 0, 1, 0);
+          reflCorrectToRegular(d_tilted, d_corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso, lanczos);
+          plt.plotData(d_corrected, MOD, 0, exposure, ("sim_afterCorrection"+to_string(i)).c_str(), 1, 0, 1, 0);
+          cudaConvertFO(d_tilted);
+          myMemcpyD2D(patterns[i], d_tilted, row*column*sizeof(Real));
+          myCuFree(d_center);
+          myCuFree(d_tilted);
+          myCuFree(d_corrected);
+        }
+
         if(useBS) applySupport(patterns[i], beamstop);
         if(simCCDbit) {
           //applyPoissonNoise_WO(patterns[i], noiseLevel, devstates, 1./exposure);
@@ -423,7 +453,12 @@ class multi_ptycho : public ReconJob, public broadBand_constRatio{
         pupilFunc(pupilpatternWaves[i], pupilSize/lambdas[i]);
         propagate_pupil.pixelsize = resolution*lambdas[i];
         propagate_pupil.lambda = lambdas[i]*lambda;
-        propagate_pupil.angularSpectrumPropagate(pupilpatternWaves[i], pupilpatternWaves[i]);
+        if(tiltAngle != 0){
+          if(aniso) propagate_pupil.obliquePropagateFwdAniso(pupilpatternWaves[i], pupilpatternWaves[i], tiltAngle);
+          else      propagate_pupil.obliquePropagateFwd(pupilpatternWaves[i], pupilpatternWaves[i], tiltAngle);
+        } else {
+          propagate_pupil.angularSpectrumPropagate(pupilpatternWaves[i], pupilpatternWaves[i]);
+        }
       }
     }
     void updatePosition(int scanidx, complexFormat* obj, complexFormat* probe, Real* pattern, complexFormat* Fn){
@@ -494,10 +529,22 @@ class multi_ptycho : public ReconJob, public broadBand_constRatio{
     void initData() override { initObject(); }
     void saveResults() override {}
 
-    void iterate(){
+    void iterate() override {
       resetPosition();
       resize_cuda_image(row,column);
-      
+
+      if(tiltAngle != 0){
+        resize_cuda_image(row, column);
+        myCuDMalloc(Real, corrected, row*column);
+        for(int i = 0; i < nscan; i++){
+          cudaConvertFO(patterns[i]);
+          reflCorrectToRegular(patterns[i], corrected, &beamstop, tiltAngle, d, pixelsize, row, column, useSineLens, aniso, lanczos);
+          myMemcpyD2D(patterns[i], corrected, row*column*sizeof(Real));
+          cudaConvertFO(patterns[i]);
+        }
+        myCuFree(corrected);
+      }
+
       myDMalloc(Real, objMax, nlambda);
       myDMalloc(Real, probeMax, nlambda);
       myCuDMallocClean(complexFormat, probeStep, row*column*nlambda);
@@ -748,7 +795,12 @@ class multi_ptycho : public ReconJob, public broadBand_constRatio{
             int midlambda = nlambda>>1;
             propagate_pupil.pixelsize = resolution*lambdas[midlambda];
             propagate_pupil.lambda = lambdas[midlambda]*lambda_ref;
-            propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWaves[midlambda], pupilpatternWaves[midlambda]);
+            if(tiltAngle != 0){
+              if(aniso) propagate_pupil.obliquePropagateBwdAniso(pupilpatternWaves[midlambda], pupilpatternWaves[midlambda], tiltAngle);
+              else      propagate_pupil.obliquePropagateBwd(pupilpatternWaves[midlambda], pupilpatternWaves[midlambda], tiltAngle);
+            } else {
+              propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWaves[midlambda], pupilpatternWaves[midlambda]);
+            }
             loop(il, nlambda){
               if(il == midlambda) continue;
               thisrow = row*lambdas[il] / midlambda;
@@ -769,13 +821,23 @@ class multi_ptycho : public ReconJob, public broadBand_constRatio{
               myIFFT(pupilpatternWaves[il], pupilpatternWaves[il]);
               propagate_pupil.pixelsize = resolution*lambdas[il];
               propagate_pupil.lambda = lambdas[il]*lambda_ref;
-              propagate_pupil.angularSpectrumPropagate(pupilpatternWaves[il], pupilpatternWaves[il]);
+              if(tiltAngle != 0){
+                if(aniso) propagate_pupil.obliquePropagateFwdAniso(pupilpatternWaves[il], pupilpatternWaves[il], tiltAngle);
+                else      propagate_pupil.obliquePropagateFwd(pupilpatternWaves[il], pupilpatternWaves[il], tiltAngle);
+              } else {
+                propagate_pupil.angularSpectrumPropagate(pupilpatternWaves[il], pupilpatternWaves[il]);
+              }
             }
           }else{
             loop(il, nlambda){
               propagate_pupil.pixelsize = resolution*lambdas[il];
               propagate_pupil.lambda = lambdas[il]*lambda;
-              propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWaves[il], pupilpatternWaves[il]);
+              if(tiltAngle != 0){
+                if(aniso) propagate_pupil.obliquePropagateBwdAniso(pupilpatternWaves[il], pupilpatternWaves[il], tiltAngle);
+                else      propagate_pupil.obliquePropagateBwd(pupilpatternWaves[il], pupilpatternWaves[il], tiltAngle);
+              } else {
+                propagate_pupil.angularSpectrumPropagateReverse(pupilpatternWaves[il], pupilpatternWaves[il]);
+              }
               if(saveVideoEveryIter && iter%saveVideoEveryIter == 0 && il == 0){
                 plt.toVideo = vidhandle_pupil;
                 plt.plotData(pupilpatternWaves[il], HSV, 0, 0.9/sqrt(probeMax[il]), ("recon_pupil"+to_string(iter)+"_"+to_string(il)).c_str(), 0, isFlip, 1, ("recon_pupil"+to_string(iter)+"_"+to_string(il)).c_str());

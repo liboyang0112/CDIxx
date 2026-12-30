@@ -49,14 +49,14 @@ int main(){
   myCuDMallocClean(Real, HxBdz0, nx*ny);
   myCuDMallocClean(Real, HyBdz0, nx*ny);
   // second-order Mur ABC history (x faces): 3 columns x 2 time levels
-  myCuDMallocClean(Real, EyH1x0, 3*ny*nz);
-  myCuDMallocClean(Real, EyH2x0, 3*ny*nz);
-  myCuDMallocClean(Real, EzH1x0, 3*ny*nz);
-  myCuDMallocClean(Real, EzH2x0, 3*ny*nz);
-  myCuDMallocClean(Real, EyH1x1, 3*ny*nz);
-  myCuDMallocClean(Real, EyH2x1, 3*ny*nz);
-  myCuDMallocClean(Real, EzH1x1, 3*ny*nz);
-  myCuDMallocClean(Real, EzH2x1, 3*ny*nz);
+  // myCuDMallocClean(Real, EyH1x0, 3*ny*nz);
+  // myCuDMallocClean(Real, EyH2x0, 3*ny*nz);
+  // myCuDMallocClean(Real, EzH1x0, 3*ny*nz);
+  // myCuDMallocClean(Real, EzH2x0, 3*ny*nz);
+  // myCuDMallocClean(Real, EyH1x1, 3*ny*nz);
+  // myCuDMallocClean(Real, EyH2x1, 3*ny*nz);
+  // myCuDMallocClean(Real, EzH1x1, 3*ny*nz);
+  // myCuDMallocClean(Real, EzH2x1, 3*ny*nz);
   //select slice for visualization
   myCuDMalloc(Real, slice, nx*ny);
 

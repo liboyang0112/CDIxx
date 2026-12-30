@@ -109,7 +109,7 @@ cuFunc(reflCorrectKernel, (Real* input, Real* output, Real* beamstop,
 })
 
 // === Sine lens model (no Jacobian weight, u = sin(alpha) directly) ===
-// Formula: gx = cos(theta)*u + sin(theta)*(1-w), w = sqrt(1-u^2-v^2)
+// Formula: gx = cos(theta)*u + sin(theta)*w - sin(theta), w = sqrt(1-u^2-v^2)  // same de-tilt map as free-space family, in sine coords
 // y is identity (tilt around y-axis). No weight.
 // Uses Catmull-Rom cubic interpolation in x (4 samples), row is passthrough.
 
@@ -125,19 +125,19 @@ cuFunc(reflCorrectSineKernel, (Real* input, Real* output, Real* beamstop,
   float target = (c - cuda_column/2.0f) * a;
   float v = (r - cuda_row/2.0f) * a;
 
-  // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
+  // Solve: target = cos_t*u + sin_t*sqrt(1-u^2-v^2) - sin_t for u
   float u = target / cos_t;
   // Newton iteration 1
   float w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
-  float f = cos_t*u + sin_t*(1.0f-w) - target;
-  float fp = cos_t + sin_t*u/w;
+  float f = cos_t*u + sin_t*w - sin_t - target;
+  float fp = cos_t - sin_t*u/w;
   u -= f/fp;
   // Newton iteration 2
   w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
-  f = cos_t*u + sin_t*(1.0f-w) - target;
-  fp = cos_t + sin_t*u/w;
+  f = cos_t*u + sin_t*w - sin_t - target;
+  fp = cos_t - sin_t*u/w;
   u -= f/fp;
 
   float mc = u/a + cuda_column/2.0f;
@@ -174,8 +174,8 @@ cuFunc(reflSimulateSineKernel, (Real* input, Real* output,
   if(w2 <= 0.0f){ output[index] = 0; return; }
   float w = sqrtf(w2);
 
-  // Grid position: x_grid = (cos_t*u + sin_t*(1-w)) / a
-  float mc = (cos_t*u + sin_t*(1.0f-w)) / a + cuda_column/2.0f;
+  // Grid position: x_grid = (cos_t*u + sin_t*w - sin_t) / a
+  float mc = (cos_t*u + sin_t*w - sin_t) / a + cuda_column/2.0f;
 
   int c0 = (int)floorf(mc) - 1;
   float fc = mc - (float)((int)floorf(mc));
@@ -313,17 +313,17 @@ cuFunc(reflCorrectSineAnisoKernel, (Real* input, Real* output,
   float target = (c - cuda_column/2.0f) * a_grid;
   float v = (r - cuda_row/2.0f) * a;
 
-  // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
+  // Solve: target = cos_t*u + sin_t*sqrt(1-u^2-v^2) - sin_t for u
   float u = target / cos_t;
   float w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; return; }
-  float f = cos_t*u + sin_t*(1.0f-w) - target;
-  float fp = cos_t + sin_t*u/w;
+  float f = cos_t*u + sin_t*w - sin_t - target;
+  float fp = cos_t - sin_t*u/w;
   u -= f/fp;
   w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; return; }
-  f = cos_t*u + sin_t*(1.0f-w) - target;
-  fp = cos_t + sin_t*u/w;
+  f = cos_t*u + sin_t*w - sin_t - target;
+  fp = cos_t - sin_t*u/w;
   u -= f/fp;
 
   float mc = u/a + cuda_column/2.0f;
@@ -360,7 +360,7 @@ cuFunc(reflSimulateSineAnisoKernel, (Real* input, Real* output,
   float w = sqrtf(w2);
 
   float a_grid = a * cos_t;
-  float mc = (cos_t*u + sin_t*(1.0f-w)) / a_grid + cuda_column/2.0f;
+  float mc = (cos_t*u + sin_t*w - sin_t) / a_grid + cuda_column/2.0f;
 
   int c0_raw = (int)floorf(mc) - 1;
   float fc = mc - (float)(int)floorf(mc);
@@ -482,17 +482,17 @@ cuFunc(reflCorrectSineKernelLanczos, (Real* input, Real* output, Real* beamstop,
   float target = (c - cuda_column/2.0f) * a;
   float v = (r - cuda_row/2.0f) * a;
 
-  // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
+  // Solve: target = cos_t*u + sin_t*sqrt(1-u^2-v^2) - sin_t for u
   float u = target / cos_t;
   float w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
-  float f = cos_t*u + sin_t*(1.0f-w) - target;
-  float fp = cos_t + sin_t*u/w;
+  float f = cos_t*u + sin_t*w - sin_t - target;
+  float fp = cos_t - sin_t*u/w;
   u -= f/fp;
   w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; beamstop[index] = 0; return; }
-  f = cos_t*u + sin_t*(1.0f-w) - target;
-  fp = cos_t + sin_t*u/w;
+  f = cos_t*u + sin_t*w - sin_t - target;
+  fp = cos_t - sin_t*u/w;
   u -= f/fp;
 
   float mc = u/a + cuda_column/2.0f;
@@ -524,8 +524,8 @@ cuFunc(reflSimulateSineKernelLanczos, (Real* input, Real* output,
   if(w2 <= 0.0f){ output[index] = 0; return; }
   float w = sqrtf(w2);
 
-  // Grid position: x_grid = (cos_t*u + sin_t*(1-w)) / a
-  float mc = (cos_t*u + sin_t*(1.0f-w)) / a + cuda_column/2.0f;
+  // Grid position: x_grid = (cos_t*u + sin_t*w - sin_t) / a
+  float mc = (cos_t*u + sin_t*w - sin_t) / a + cuda_column/2.0f;
 
   int c0 = (int)ceilf(mc - 4.5f);
   if(c0 < 0 || c0+8 >= cuda_column){
@@ -636,17 +636,17 @@ cuFunc(reflCorrectSineAnisoKernelLanczos, (Real* input, Real* output,
   float target = (c - cuda_column/2.0f) * a_grid;
   float v = (r - cuda_row/2.0f) * a;
 
-  // Solve: target = cos_t*u + sin_t*(1-sqrt(1-u^2-v^2)) for u
+  // Solve: target = cos_t*u + sin_t*sqrt(1-u^2-v^2) - sin_t for u
   float u = target / cos_t;
   float w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; return; }
-  float f = cos_t*u + sin_t*(1.0f-w) - target;
-  float fp = cos_t + sin_t*u/w;
+  float f = cos_t*u + sin_t*w - sin_t - target;
+  float fp = cos_t - sin_t*u/w;
   u -= f/fp;
   w = sqrtf(1.0f - u*u - v*v);
   if(w < 1e-6f){ output[index] = 0; return; }
-  f = cos_t*u + sin_t*(1.0f-w) - target;
-  fp = cos_t + sin_t*u/w;
+  f = cos_t*u + sin_t*w - sin_t - target;
+  fp = cos_t - sin_t*u/w;
   u -= f/fp;
 
   float mc = u/a + cuda_column/2.0f;
@@ -681,7 +681,7 @@ cuFunc(reflSimulateSineAnisoKernelLanczos, (Real* input, Real* output,
   float w = sqrtf(w2);
 
   float a_grid = a * cos_t;
-  float mc = (cos_t*u + sin_t*(1.0f-w)) / a_grid + cuda_column/2.0f;
+  float mc = (cos_t*u + sin_t*w - sin_t) / a_grid + cuda_column/2.0f;
 
   int c0 = (int)ceilf(mc - 4.5f);
 
