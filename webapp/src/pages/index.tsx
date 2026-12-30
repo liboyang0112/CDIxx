@@ -7,6 +7,7 @@ import {
 import { notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
+import { FolderPicker } from '../components/FolderPicker';
 
 const { repo, getWorkpath, setWorkpath } = makePage('index');
 
@@ -34,9 +35,6 @@ function PdfEmbed({ src, height = 300 }: { src: string; height?: number }): Reac
 export default function IndexPanel(): ReactNode {
   // ---- working folder ----
   const [workpath, setWorkpathState] = useState<string>(getWorkpath() ?? '');
-  const [folders, setFolders] = useState<string[]>([]);
-  const [foldersLoaded, setFoldersLoaded] = useState(false);
-  const [folderQuery, setFolderQuery] = useState('');
 
   // ---- configs / notes ----
   const [note, setNote] = useState('');
@@ -86,12 +84,6 @@ export default function IndexPanel(): ReactNode {
   );
 
   // ---- initial data loads ----
-  const loadFolders = useCallback(() => {
-    listFiles(`cd ${repo} && ls -dt */ 2>/dev/null`)
-      .then((d) => { setFolders(d.map((x) => (x.endsWith('/') ? x.slice(0, -1) : x))); setFoldersLoaded(true); })
-      .catch(() => setFoldersLoaded(true));
-  }, []);
-
   const refreshFileOptions = useCallback(() => {
     if (!workpath) return;
     listFiles(`cd ${repo}${workpath} ; ls *.tif 2>/dev/null`)
@@ -100,9 +92,9 @@ export default function IndexPanel(): ReactNode {
     listFiles(`cd ${repo}spectrum ; ls 2>/dev/null`).then(setSpectOptions).catch(() => {});
   }, [workpath]);
 
-  useEffect(() => { loadFolders(); refreshFileOptions(); }, [loadFolders, refreshFileOptions]);
+  useEffect(() => { refreshFileOptions(); }, [refreshFileOptions]);
 
-  // ---- working folder: select / browse / create ----
+  // ---- working folder: select / clear / reload ----
   const selectFolder = async (v: string) => {
     const name = v.trim();
     if (!name) { notify('Please enter a valid folder path', 'error'); return; }
@@ -122,37 +114,10 @@ export default function IndexPanel(): ReactNode {
       notify('Error selecting folder: ' + (e as Error).message, 'error');
     }
   };
-  const browseFolder = () => {
-    if (!workpath) { notify('Select a folder first', 'error'); return; }
-    window.open(`${repo}${workpath}/`, '_blank');
-  };
+  const clearWorkpath = () => { setWorkpathState(''); setWorkpath(''); };
+  const reloadImages = () => { setReloadTick(Date.now()); notify('Images reloaded', 'success'); };
   // Template files relevant to this (Monochromatization & CDI) panel only.
   const CDI_TEMPLATES = ['cdi.cfg', 'pulse.cfg', 'ExperimentLog.txt'];
-  const createFolder = async () => {
-    const raw = window.prompt('New folder name:');
-    if (raw === null) return;
-    const name = raw.trim();
-    if (!name) { notify('Folder name cannot be empty', 'error'); return; }
-    try {
-      const tpl = CDI_TEMPLATES.map((f) => `default/${f}`).join(' ');
-      await runCommand(`mkdir -p ${repo}${name} && cp ${tpl} ${repo}${name}/`);
-      await loadFolders();
-      await selectFolder(name);
-      notify(`Folder created (template copied): ${name}`, 'success');
-    } catch (e) { notify('Error creating folder: ' + (e as Error).message, 'error'); }
-  };
-  const deleteFolder = async () => {
-    if (!workpath) { notify('Select a folder to delete first', 'error'); return; }
-    const ok = window.confirm(`Delete folder '${workpath}' and all its contents? This cannot be undone.`);
-    if (!ok) return;
-    try {
-      await runCommand(`rm -rf ${repo}${workpath}`);
-      setWorkpathState('');
-      setWorkpath('');
-      await loadFolders();
-      notify(`Folder deleted: ${workpath}`, 'success');
-    } catch (e) { notify('Error deleting folder: ' + (e as Error).message, 'error'); }
-  };
 
   // ---- save handlers ----
   const saveToWork = async (filename: string, content: string) => {
@@ -276,32 +241,12 @@ export default function IndexPanel(): ReactNode {
   // ---- image transform helpers ----
   const transformStyle = selectedImg ? { transform: `rotate(${degree}deg) scaleX(${flip})` } : undefined;
 
-  // ---- folder search filter ----
-  const fq = folderQuery.trim().toLowerCase();
-  const visibleFolders = fq ? folders.filter((f) => f.toLowerCase().includes(fq)) : folders;
-
   return (
     <>
       {/* ---- Working folder ---- */}
       <Section title="Working Folder" defaultOpen>
-        <input type="search" className="folder-search" placeholder="Search folders..." value={folderQuery} onChange={(e) => setFolderQuery(e.target.value)} />
-        <div className="folder-list">
-          <button type="button" className="folder-item folder-add" onClick={createFolder} title="Create new folder">+</button>
-          <button type="button" className="folder-item folder-del" onClick={deleteFolder} disabled={!workpath} title="Delete selected folder">-</button>
-          {visibleFolders.length === 0 && <span className="muted">{!foldersLoaded ? 'Loading folders...' : (folderQuery.trim() ? 'No folders match' : 'No folders yet')}</span>}
-          {visibleFolders.map((f) => (
-            <button key={f} type="button"
-              className={`folder-item ${workpath === f ? 'selected' : ''}`}
-              onClick={() => selectFolder(f)}>
-              {f}
-            </button>
-          ))}
-        </div>
-        <div className="path-bar">
-          {workpath && <span className="muted path-link">Working Path: {repo}{workpath}</span>}
-          <button type="button" className="btn ghost" onClick={browseFolder} disabled={!workpath}>Browse Folder</button>
-          <button type="button" className="btn ghost" onClick={() => { setReloadTick(Date.now()); notify('Images reloaded', 'success'); }}>Reload</button>
-        </div>
+        <FolderPicker repo={repo} workpath={workpath} templates={CDI_TEMPLATES}
+          onSelect={selectFolder} onCleared={clearWorkpath} onReload={reloadImages} />
       </Section>
 
       {/* ---- Experiment notes ---- */}

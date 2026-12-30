@@ -7,6 +7,7 @@ import {
 import { notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
+import { FolderPicker } from '../components/FolderPicker';
 
 const { repo, getWorkpath, setWorkpath } = makePage('ptycho');
 
@@ -25,8 +26,6 @@ const PROBE_STEP_UM = 20;  // microns of z advanced per frame
 export default function PtychoPanel(): ReactNode {
   // ---- working folder ----
   const [workpath, setWorkpathState] = useState<string>(getWorkpath() ?? '');
-  const [pathInput, setPathInput] = useState<string>(getWorkpath() ?? '');
-  const [pathOptions, setPathOptions] = useState<string[]>([]);
 
   // ---- notes / config ----
   const [note, setNote] = useState('');
@@ -75,33 +74,33 @@ export default function PtychoPanel(): ReactNode {
   const transformStyle = selectedImg ? { transform: `rotate(${degree}deg) scaleX(${flip})` } : undefined;
 
   // ---- autocomplete sources ----
-  const loadPathOptions = useCallback(() => {
-    listFiles(`cd ${repo} ; find * -maxdepth 0 -type d 2>/dev/null`).then(setPathOptions).catch(() => {});
-  }, []);
   const loadDatasetOptions = useCallback(() => {
     if (!workpath) return;
     listFiles(`cd ${repo}${workpath} ; ls -d */ 2>/dev/null | sed 's:/$::'`).then(setDatasetOptions).catch(() => {});
   }, [workpath]);
 
-  useEffect(() => { loadPathOptions(); loadDatasetOptions(); }, [loadPathOptions, loadDatasetOptions]);
+  useEffect(() => { loadDatasetOptions(); }, [loadDatasetOptions]);
   useEffect(() => { const o = getCookie('ptycho_outputname'); if (o) setOutputName(o); }, []);
 
-  // ---- confirm working folder ----
-  const confirmPath = async () => {
-    const v = pathInput.trim();
-    if (!v) { notify('Please enter a valid folder path', 'error'); return; }
-    setWorkpathState(v);
-    setWorkpath(v);
+  // ---- working folder: select / clear ----
+  const selectFolder = async (v: string) => {
+    const name = v.trim();
+    if (!name) { notify('Please enter a valid folder path', 'error'); return; }
+    setWorkpathState(name);
+    setWorkpath(name);
     try {
-      await setPathDir(repo + v);
+      await setPathDir(repo + name);
       const [cfg, logtxt] = await Promise.all([
-        readFile(repo + v + '/ptycho.cfg').catch(() => ''),
-        readFile(repo + v + '/ExperimentLog.txt').catch(() => ''),
+        readFile(repo + name + '/ptycho.cfg').catch(() => ''),
+        readFile(repo + name + '/ExperimentLog.txt').catch(() => ''),
       ]);
       setPtychoConfig(cfg); setNote(logtxt);
-      notify('Working folder confirmed: ' + v, 'success');
-    } catch (e) { notify('Error confirming path: ' + (e as Error).message, 'error'); }
+      notify('Working folder selected: ' + name, 'success');
+    } catch (e) { notify('Error selecting folder: ' + (e as Error).message, 'error'); }
   };
+  const clearWorkpath = () => { setWorkpathState(''); setWorkpath(''); };
+  // Template files relevant to this (Ptychography) panel only.
+  const PTYCHO_TEMPLATES = ['ptycho.cfg', 'ExperimentLog.txt'];
 
   // ---- save helpers ----
   const saveToWork = async (filename: string, content: string) => {
@@ -229,12 +228,8 @@ export default function PtychoPanel(): ReactNode {
     <>
       {/* ---- Working folder ---- */}
       <Section title="Working Folder" defaultOpen>
-        <div className="path-bar">
-          <Autocomplete value={pathInput} options={pathOptions} onChange={setPathInput} placeholder="experiment folder" />
-          <button type="button" className="btn" onClick={confirmPath}>Confirm Folder</button>
-          <a className="btn ghost" href={repo} target="_blank" rel="noreferrer">Show Repository</a>
-        </div>
-        {workpath && <div className="muted path-link">Working Path: {repo}{workpath}</div>}
+        <FolderPicker repo={repo} workpath={workpath} templates={PTYCHO_TEMPLATES}
+          onSelect={selectFolder} onCleared={clearWorkpath} />
       </Section>
 
       {/* ---- Experiment notes ---- */}
