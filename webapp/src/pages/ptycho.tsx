@@ -7,6 +7,7 @@ import {
 import { notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
+import { LogConsole } from '../components/LogConsole';
 import { FolderPicker } from '../components/FolderPicker';
 
 const { repo, getWorkpath, setWorkpath } = makePage('ptycho');
@@ -297,7 +298,7 @@ export default function PtychoPanel(): ReactNode {
           </Field>
         </div>
         <div className="btn-row"><button type="button" className="btn danger" onClick={processImages}>Process Images</button></div>
-        <div className="log-console">{processLog || 'No log available'}</div>
+        <LogConsole text={processLog} />
 
         <div className="subsection-title">Processed Image Diagnostics</div>
         <div className="image-grid">
@@ -328,7 +329,7 @@ export default function PtychoPanel(): ReactNode {
             <div className="stream-header"><span className={`stream-status ${running ? 'live' : ''}`} />Live Stream</div>
             <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={running} fallbackSrc={workpath ? `${repo}${workpath}/${outDir || 'out'}/recon_object.mp4` : undefined} />
           </div>
-          <div className="log-console stream-log">{log || 'No log available'}</div>
+          <LogConsole text={log} className="log-console stream-log" />
         </div>
 
         <div className="subsection-title">Reconstruction Results</div>

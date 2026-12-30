@@ -8,6 +8,7 @@ import { notify, Section, Autocomplete, ConfigEditor, Field } from '../component
 import { FolderPicker } from '../components/FolderPicker';
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
+import { LogConsole } from '../components/LogConsole';
 
 const { repo, getWorkpath, setWorkpath } = makePage('ssptycho');
 
@@ -289,7 +290,7 @@ export default function SsptychoPanel(): ReactNode {
           </Field>
         </div>
         <div className="btn-row"><button type="button" className="btn danger" onClick={processImages}>Process Experimental Data</button></div>
-        <div className="log-console">{processLog || 'No log available'}</div>
+        <LogConsole text={processLog} />
 
         <div className="subsection-title">Processed Image Diagnostics</div>
         <div className="image-grid">
@@ -320,7 +321,7 @@ export default function SsptychoPanel(): ReactNode {
             <div className="stream-header"><span className={`stream-status ${running ? 'live' : ''}`} />Live Stream</div>
             <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={running} fallbackSrc={workpath ? `${repo}${workpath}/${outDir || 'out'}/recon_object.mp4` : undefined} />
           </div>
-          <div className="log-console stream-log">{log || 'No log available'}</div>
+          <LogConsole text={log} className="log-console stream-log" />
         </div>
 
         <div className="subsection-title">Reconstruction Results</div>

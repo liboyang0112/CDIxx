@@ -7,6 +7,7 @@ import {
 import { notify, Section, Autocomplete, ConfigEditor, Field } from '../components/ui';
 import { InspectOverlay } from '../components/InspectOverlay';
 import { LiveStream } from '../components/LiveStream';
+import { LogConsole } from '../components/LogConsole';
 import { FolderPicker } from '../components/FolderPicker';
 
 const { repo, getWorkpath, setWorkpath } = makePage('index');
@@ -316,7 +317,7 @@ export default function IndexPanel(): ReactNode {
         <div className="btn-row">
           <button type="button" className="btn" onClick={prepare}>Prepare</button>
         </div>
-        {prepareLog && <div className="log-console">{prepareLog}</div>}
+        {prepareLog && <LogConsole text={prepareLog} />}
 
         <div className="image-grid">
           {[['bit.png', 'Thresholded Difference'], ['logimagemerged.jpg', 'Merged Log Image'], ['autocorrelation.jpg', 'Autocorrelation']].map(([f, cap]) => (
@@ -350,7 +351,7 @@ export default function IndexPanel(): ReactNode {
             <div className="stream-header"><span className={`stream-status ${monoRunning ? 'live' : ''}`} />Mono Live Stream</div>
             <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={monoRunning} fallbackSrc={`${repo}${workpath}/recon_mono.mp4`} />
           </div>
-          <div className="log-console stream-log">{monoLog || 'No log available'}</div>
+          <LogConsole text={monoLog} className="log-console stream-log" />
         </div>
         <div className="subsection-title">Monochromatization Results</div>
         <div className="image-grid">
@@ -381,7 +382,7 @@ export default function IndexPanel(): ReactNode {
             <div className="stream-header"><span className={`stream-status ${cdiRunning ? 'live' : ''}`} />Live Stream</div>
             <LiveStream sockPath={`${repo}${workpath}/cdixx_stream.sock`} active={cdiRunning} fallbackSrc={`${repo}${workpath}/recon_object.mp4`} />
           </div>
-          <div className="log-console stream-log">{cdiLog || 'No log available'}</div>
+          <LogConsole text={cdiLog} className="log-console stream-log" />
         </div>
         <div className="subsection-title">CDI Reconstruction Results</div>
         <div className="image-grid">
