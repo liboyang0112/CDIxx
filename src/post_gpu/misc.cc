@@ -7,6 +7,9 @@
 #include <complex.h>
 #include <vector>
 #include <fstream>
+#include <stdexcept>
+#include <string>
+#include <cstdio>
 #include <gsl/gsl_spline.h>
 #include "misc.hpp"
 
@@ -18,14 +21,14 @@
 // allocated. Either way the destination buffer is returned.
 Real* readImage(const char* name, int &row, int &col, void* buffer, int* type){
   printf("Reading image: %s\n", name);
+  { FILE* chk = fopen(name, "rb"); // fail fast on missing/unreadable input so a bad job can't abort the server
+    if(!chk) throw std::runtime_error(std::string("cannot open input image: ") + name);
+    fclose(chk); }
   struct imageFile* f = 0;
   void* raw = readRawImage(name, &f);
   if(!raw){
-    row = 0;
-    col = 0;
-    if(type) *type = 0;
     free(f);
-    return 0;
+    throw std::runtime_error(std::string("failed to read input image: ") + name);
   }
   row = f->rows;
   col = f->cols;
