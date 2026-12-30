@@ -374,3 +374,23 @@ add_custom_target(compile_commands_relative ALL
   BYPRODUCTS ${CMAKE_SOURCE_DIR}/compile_commands.json
   COMMENT "Installing relative-path compile_commands.json at repo root"
   VERBATIM)
+
+# ---- Webapp (Vite/React frontend) — explicit target, NOT part of ALL ----
+# `ninja webapp` builds the frontend and deploys dist/ -> html/; plain `ninja` builds only C++.
+# Needs webapp/node_modules — on a fresh machine run `npm install` inside webapp/ once.
+find_program(NPM_EXECUTABLE npm)
+if(NPM_EXECUTABLE)
+  add_custom_target(webapp
+    COMMAND ${NPM_EXECUTABLE} run build
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/webapp
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/webapp/dist/assets
+            ${CMAKE_CURRENT_SOURCE_DIR}/html/assets
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/webapp/dist/react.html
+            ${CMAKE_CURRENT_SOURCE_DIR}/html/react.html
+    COMMENT "Building webapp (vite) and deploying dist/ -> html/"
+    VERBATIM)
+else()
+  message(STATUS "npm not found — 'webapp' target disabled")
+endif()
