@@ -82,10 +82,13 @@ export const submitPreprocess = (job: string, args: string[]) =>
 // Preprocess: submit then long-poll by id until a terminal state.
 export async function runPreprocessJob(job: string, args: string[], timeoutMs = 900_000): Promise<Job> {
   const j = await submitPreprocess(job, args);
-  if (j.id == null) throw new Error(j.error ?? 'no job id returned');
+  const id = Number(j.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error(j.error ?? `recon server returned no usable job id: ${JSON.stringify(j)}`);
+  }
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
-    const st = await json<Job>(`api_jobs.php?id=${j.id}&wait=1`);
+    const st = await json<Job>(`api_jobs.php?id=${id}&wait=1`);
     if (st.status === 'done' || st.status === 'failed' || st.status === 'cancelled') return st;
   }
   throw new Error('preprocess job timed out');
