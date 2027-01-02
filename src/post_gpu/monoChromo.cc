@@ -82,6 +82,7 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
     myMallocClean(Real, momentum_a, nlambda);
   }
   complexFormat *fbi = 0;
+  bool fbi_owned = false;
   if(!updateX) {
     myIFFT(d_output, fftb);
     cudaConvertFO(fftb);
@@ -92,7 +93,7 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
     for(int j = 0; j < nmem+1; j++){
       myCuMalloc(complexFormat, gs[j], sz);
     }
-  }else myCuMalloc(complexFormat, fbi, sz);
+  }else { myCuMalloc(complexFormat, fbi, sz); fbi_owned = true; }
   // Real tk = 1;
   Real tk = 0.5+sqrt(1.25);
   Real tkp1;
@@ -255,7 +256,7 @@ void monoChromo::solveMWL(complexFormat* d_input, complexFormat* d_output, int n
   myCuFree(patternstep);
   myCuFree(multiplied);
   myCuFree(momentum);
-  myCuFree(fbi);
+  if(fbi_owned) myCuFree(fbi);
   myCuFree(fftb);
   myCuFree(deltab);
   myCuFree(cuda_spt);
@@ -311,6 +312,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
   }
   complexFormat *fbi;
   complexFormat *fbj;
+  bool fbi_owned = false;
 
   int nmem = 0;
   if(updateA) {
@@ -323,6 +325,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
   }else {
     myCuMalloc(complexFormat, fbi, nsz);
     fbj = fbi;
+    fbi_owned = true;
   }
   // Real tk = 1;
   bool calcDeltab = 0;
@@ -466,7 +469,7 @@ void monoChromo_constRatio::solveMWL(complexFormat* d_input, complexFormat* d_ou
   myCuFree(patternstep);
   myCuFree(multiplied);
   myCuFree(momentum);
-  if(!updateA) myCuFree(fbi);
+  if(fbi_owned) myCuFree(fbi);
   myCuFree(deltab);
   myCuFree(cuda_spt);
   myCuFree(sptimg);

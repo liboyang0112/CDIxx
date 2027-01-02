@@ -19,6 +19,8 @@ project(CDIxx LANGUAGES CXX C)
 set(compileVTK False)
 
 add_compile_options(-Wall -Wextra)
+# force-include abort-trace so every abort() prints a backtrace
+add_compile_options(-include ${CMAKE_SOURCE_DIR}/include/abortTrace.h)
 
 find_package(PkgConfig) #package finder, always equipped in linux system, if not, install it by `apt install pkg-config`
 include(FetchContent)
@@ -365,15 +367,19 @@ if(compileVTK)
     endif()
 
 # Install repo-root-relative compile_commands.json for portable remote vim/clangd parsing
-add_custom_target(compile_commands_relative ALL
+# Real OUTPUT+DEPENDS so ninja skips it when the build-dir copy hasn't changed
+add_custom_command(
+  OUTPUT ${CMAKE_SOURCE_DIR}/compile_commands.json
   COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/script/rel_compile_commands.py
           ${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json
           ${CMAKE_SOURCE_DIR}
           ${CMAKE_CURRENT_BINARY_DIR}
           ${CMAKE_SOURCE_DIR}/compile_commands.json
-  BYPRODUCTS ${CMAKE_SOURCE_DIR}/compile_commands.json
+  DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json
+          ${CMAKE_CURRENT_SOURCE_DIR}/script/rel_compile_commands.py
   COMMENT "Installing relative-path compile_commands.json at repo root"
   VERBATIM)
+add_custom_target(compile_commands_relative ALL DEPENDS ${CMAKE_SOURCE_DIR}/compile_commands.json)
 
 # ---- Webapp (Vite/React frontend) — part of the default build (`ninja`) ----
 # Built into build/webapp/ and deployed to html/. Rebuilds+redeploys only when webapp sources change.
@@ -381,8 +387,9 @@ add_custom_target(compile_commands_relative ALL
 find_program(NPM_EXECUTABLE npm)
 if(NPM_EXECUTABLE)
   set(WEBAPP_OUT ${CMAKE_CURRENT_BINARY_DIR}/webapp)
-  # Source inputs for dependency tracking (CONFIGURE_DEPENDS re-globs when files are added/removed).
-  file(GLOB_RECURSE WEBAPP_SOURCES CONFIGURE_DEPENDS
+  # Source inputs for dependency tracking. Plain GLOB (no CONFIGURE_DEPENDS) so ninja
+  # doesn't re-glob every build; re-run cmake after adding/removing webapp files.
+  file(GLOB_RECURSE WEBAPP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/webapp/src/*
     ${CMAKE_CURRENT_SOURCE_DIR}/webapp/*.html
     ${CMAKE_CURRENT_SOURCE_DIR}/webapp/*.ts

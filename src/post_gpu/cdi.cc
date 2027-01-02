@@ -77,6 +77,11 @@ void CDI::allocateMem(){
   myCuMalloc(complexFormat, patternWave, sz);
   myCuMalloc(complexFormat, autoCorrelation, sz);
   if(!patternData) myCuMalloc(Real, patternData, sz);
+  if(!devstates){
+    devstates = newRand(row*column);
+    unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
+    initRand(devstates, seed);
+  }
   fmt::println("initializing cuda image");
   resize_cuda_image(row,column);
   init_cuda_image(rcolor,1./exposure);
@@ -193,12 +198,9 @@ void CDI::init(){
     resolution = lambda*dpupil/(row*pixelsize);
     fmt::println("Resolution={:4.2f}um", resolution);
   }
-  createSupport();
-  devstates = newRand(column * row);
-  unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
-  initRand(devstates, seed);
 }
 void CDI::prepareIter(){
+  if(!support) createSupport();
   if(runSim) {
     if(domnist){
       myCuDMalloc(Real, intensity, row*column);
@@ -279,10 +281,12 @@ void CDI::prepareIter(){
     applyNorm(patternData, 1./exposure);
     cudaConvertFO(patternData);
   }
-  createWaveFront(patternData, 0, patternWave, 1);
-  applyRandomPhase(patternWave, useBS?beamstop:NULL, devstates);
-  myIFFT(patternWave, objectWave);
-  applyNorm(objectWave, 1./sqrt(row*column));
+  if(!restart){ // resume keeps loadState's wave; only a fresh run re-inits it
+    createWaveFront(patternData, 0, patternWave, 1);
+    applyRandomPhase(patternWave, useBS?beamstop:NULL, devstates);
+    myIFFT(patternWave, objectWave);
+    applyNorm(objectWave, 1./sqrt(row*column));
+  }
   initSupport();
   verbose(1,plt.plotData(patternData, MOD, 1, exposure, "init_logpattern", 1, 0, 1, 0));
   verbose(1,plt.plotData(patternData, MOD, 1, exposure, ("init_pattern"+save_suffix).c_str(), 0, 0, 0, 0));
@@ -290,9 +294,10 @@ void CDI::prepareIter(){
 bool CDI::loadState(){
   imageFile fdata;
   FILE* frestart = fopen(common.restart, "r");
-  if(!frestart) return false;
+  if(!frestart){ restart = 0; return false; }
   if(!fread(&fdata, sizeof(fdata), 1, frestart)){
     fmt::println("WARNING: file {} is empty!", common.restart);
+    restart = 0;
     fclose(frestart);
     return false;
   }
@@ -311,7 +316,6 @@ bool CDI::loadState(){
   verbose(2,plt.plotData(patternWave, MOD2, 1, exposure, "restart_pattern", 1, 0, 0, 0));
   myIFFT(patternWave, objectWave);
   applyNorm(objectWave, 1./sqrt(row*column));
-  initSupport();
   verbose(1,plt.plotData(patternData, MOD, 1, exposure, "init_logpattern", 1, 0, 1, 0));
   verbose(1,plt.plotData(patternData, MOD, 1, exposure, ("init_pattern"+save_suffix).c_str(), 0, 0, 0, 0));
   return true;
@@ -418,7 +422,7 @@ complexFormat* CDI::phaseRetrieve(){
       getMod2(support,cuda_gkprime);
       Real maxs = findMax(support,row*column);
       if(avg == 0) avg = findSum(support,row*column)*4/row/column;
-      if(avg*5 < maxs) maxs = avg*5;
+      //if(avg*5 < maxs) maxs = avg*5;
       setThreshold(maxs*shrinkThreshold);
       if(fabs(maxs) < 1e-7 || maxs!=maxs) {
         fmt::println("max is {:f}", maxs);

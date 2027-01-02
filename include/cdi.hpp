@@ -16,10 +16,10 @@ class CDI : public ReconJob{
     Real* support = 0;
     Real residual = 0;
     Real resolution = 0;
-    void *cuda_spt;
+    void *cuda_spt = 0;
     void *mnist_dat = 0;
     std::string save_suffix = "";
-    void *devstates;
+    void *devstates = 0;
     void allocateMem();
     void readObjectWave();
     void readPattern();

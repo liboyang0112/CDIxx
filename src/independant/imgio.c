@@ -331,21 +331,42 @@ void* readrawbin(const char* fname, struct imageFile* fdata){
     fprintf(stderr, "ERROR: %s not found!\n", fname);
     abort();
   }
-  if(!fread(fdata, sizeof(struct imageFile), 1, fin)){
+  fseek(fin, 0, SEEK_END);
+  long fsize = ftell(fin);
+  fseek(fin, 0, SEEK_SET);
+  unsigned char hdr[20] = {0};
+  if(fread(hdr, 1, 20, fin) != 20){
     fprintf(stderr, "Warning: %s is empty!\n", fname);
     fclose(fin);
     return 0;
   }
-  if(fdata->type != REALIDX && fdata->type != COMPLEXIDX){
-    fprintf(stderr, "ERROR: %s bin type %d not recognized (only float/complex allowed)\n", fname, (int)fdata->type);
+  // type@0 rows@4 cols@8 in both layouts; old hdr = int type/rows/cols (12B), new hdr = char type + pad + rows/cols/nchann/typesize (20B)
+  int type = hdr[0];
+  int rows, cols;
+  memcpy(&rows, hdr + 4, 4);
+  memcpy(&cols, hdr + 8, 4);
+  if(type != REALIDX && type != COMPLEXIDX){
+    fprintf(stderr, "ERROR: %s bin type %d not recognized (only float/complex allowed)\n", fname, type);
     fclose(fin);
     abort();
   }
+  size_t datasz = (size_t)rows * cols * typeSizes[type];
+  // pick header size by exact file-size match: 12 (old) or 20 (current)
+  int hdrsize;
+  if(fsize == 12 + (long)datasz)      hdrsize = 12;
+  else if(fsize == 20 + (long)datasz) hdrsize = 20;
+  else{
+    fprintf(stderr, "ERROR: %s size mismatch (file %ld bytes, expected 12 or 20 + %zu data)\n", fname, fsize, datasz);
+    fclose(fin);
+    abort();
+  }
+  fdata->type = type;
+  fdata->rows = rows;
+  fdata->cols = cols;
   fdata->nchann = 1;
-  fdata->typesize = typeSizes[(int)fdata->type];
-  size_t datasz = (size_t)fdata->rows * fdata->cols * typeSizes[(int)fdata->type];
+  fdata->typesize = typeSizes[type];
   void* buf = malloc(datasz);
-  if(!fread(buf, datasz, 1, fin)){
+  if(fseek(fin, hdrsize, SEEK_SET) != 0 || fread(buf, datasz, 1, fin) != 1){
     fprintf(stderr, "Warning: %s image data is empty!\n", fname);
     free(buf);
     fclose(fin);
